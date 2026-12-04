@@ -1,6 +1,6 @@
 # WearableAI Implementation Handoff
 
-**Last updated:** 2026-12-04, about 1:10 PM ET (America/New_York)
+**Last updated:** 2026-12-04, about 1:30 PM ET (America/New_York)
 
 ## Status
 
@@ -36,15 +36,25 @@ The ModelMistress Models screen in ARP-2040 Studio is now **validated end to end
 - To repeat in-app automation: launch `app.exe` with `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9333` (loopback only), then drive the page with CDP. Relaunch without the variable afterwards.
 - The user-shared browser page at `http://127.0.0.1:4173/` is separate from Studio.
 
-## Commits and worktree caution
+## Commits, push and CI
 
-This session committed only the `arp-2040-studio/` tree and the docs/CHANGELOG (see `git log`). The Studio commit includes the earlier session's previously uncommitted Studio work (`device_tools.rs`, `integrations.rs`, `protocol.rs`, `serial.rs`, README, and others), because it is one coherent tree that builds and tests together. Nothing has been pushed.
+Everything below is pushed to `origin/main`. The latest CI run is **green on all 7 jobs**: https://github.com/LoopyLuci/WearableAI/actions/runs/47396993385 (commit `65cf831`). The user approved the push. `main` has a ruleset requiring pull requests and 4 required status checks; the owner's push bypassed it (GitHub printed "Bypassed rule violations"). The ruleset's required check names have not been checked against the new job names (`build-studio`, `build-firmware`, `test-mcp-toolkit-windows` are new). Confirm them in the repository settings before relying on PR gating.
 
-These are still **uncommitted, with ownership and intent unconfirmed**. Preserve them, and do not reset, clean, or reformat them: `.github/workflows/ci.yml`, `.gitignore`, `arduino-dashboard/*`, `arduino-mcp-toolkit/*`, `arp-2040/*` (firmware, protocol spec, CMake/Makefile, model binaries, tests), and `docs/ARP2040_Connect_100Year_Build_Plan.md`. The related `X:\Projects\MobileAgents`, `X:\Projects\Transferd`, and `X:\Projects\ComputeFabric` worktrees also contain unrelated dirty changes. Preserve those too.
+Commits this session, oldest first: Studio slice (`8e30c85`), docs (`c4912fd`), MCP toolkit env/UTF-8 fix, dashboard loopback hardening, firmware USB JSONL telemetry and fail-closed stubs, `nanorp2040connect` env rename across build files and docs, ignore `ProjectData.md` and untrack the nine `.pyc` files, CI jobs, then three CI fixes (below).
+
+CI fixes: (1) the dashboard job lacked `python-multipart`; added `arduino-dashboard/requirements.txt` and installed from it. (2) FastAPI 0.165.1 breaks with `opentelemetry-api` 1.46.0 (`TypeError` in `get_logger()` on every request), so the requirements bound `opentelemetry-api<1.46`; remove that bound when upstream is compatible. Reproduced and verified in a clean venv. (3) The Dependabot pip entry for the repo root was removed because there is no root manifest.
+
+The firmware CI job compiles `nanorp2040connect` with PlatformIO only; there is no upload or hardware step. The Python and Studio jobs have no hardware dependency. Hardware tests stay local.
+
+## Worktree caution
+
+Still **uncommitted on purpose**: `arp-2040/models/kws_cnn_v1.tflite` and `arp-2040/models/deployed/kws_cnn_v1_deployed.armodel`. They are same-size binaries whose bytes differ from HEAD in a few dozen places and are rewritten by something on this machine (modified times changed while Python tests ran, though the Python tests themselves do not write them; the writer is not identified). They look like regenerated placeholder models, not an intentional change. Do not commit or revert them until the writer is known.
+
+The related `X:\Projects\MobileAgents`, `X:\Projects\Transferd`, and `X:\Projects\ComputeFabric` worktrees also contain unrelated dirty changes. Preserve them.
 
 ## Remaining requested acceptance work (priority order)
 
-1. **Hosted CI baseline.** The last visible CI run (2026-08-15) failed. Get a fresh green run once the remaining uncommitted firmware/dashboard/toolkit changes are reviewed and committed. Pushing needs the user's go-ahead.
+1. **CI follow-ups.** CI is green. Still absent: Android (MobileAgents) gates, packaging, lint/type checks, and C++ static analysis. Check that the branch ruleset's required checks match the current job names. Node 20 action deprecation warnings appear (checkout@v4, setup-python@v5); bump the actions when convenient.
 2. **Arduino-side MCP is not implemented.** The existing MCP is host-side. Design a bounded, versioned device command protocol that does not corrupt or ambiguously share the USB JSONL telemetry stream, then review and test it before any flashing.
 3. **ComputeFabric remains status/catalog-only in Studio.** Build typed, bounded workflows (job submit/cancel first) with explicit authorization and confirmation. Do not call the operation catalog generically.
 4. **Transferd remains status-only in Studio.** Invites, peer pairing, transfers, and settings are not integrated.
@@ -55,6 +65,6 @@ These are still **uncommitted, with ownership and intent unconfirmed**. Preserve
 
 ## Needs the user
 
-- Review and commit (or discard) the older uncommitted firmware/dashboard/toolkit/CI changes. Their ownership is unconfirmed.
-- Decide whether to push `main` to `origin` and run hosted CI.
+- Decide what to do with the two regenerated model binaries (see Worktree caution) and whether to find what rewrites them.
+- Confirm the GitHub ruleset required-check names.
 - Hardware: an OTG adapter/hub for the Kindle test. Decisions on the radio pairing model.

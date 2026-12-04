@@ -11,7 +11,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - ARP-2040 Studio: native ModelMistress Models screen with an authenticated catalog, plan-gated load, confirmed unload, and bounded local text inference (host-side only, not on-device inference).
 - Studio: catalog age and elapsed refresh time on the Models screen.
 
+### Changed
+- Firmware: replaced the minimal boot sketch with the read-only `arp2040-jsonl` v1 USB telemetry stream (hardware-verified on COM20); unimplemented audio/MLC/BLE paths now return NOT_READY instead of faking success; BLE advertising is disabled until pairing exists; wire header size corrected to 13 bytes.
+- Dashboard: binds to 127.0.0.1 by default, removed wildcard CORS, allows only loopback Host headers, and rejects cross-origin state-changing HTTP and WebSocket requests.
+- Build files and docs use the `nanorp2040connect` PlatformIO environment.
+- CI: added Windows toolkit tests, Studio build and Rust tests, and a firmware compile job; the workflow token is read-only; dashboard dependencies come from `arduino-dashboard/requirements.txt` (with `opentelemetry-api<1.46` for a FastAPI incompatibility); removed the root Dependabot pip entry; untracked committed `.pyc` files.
+
 ### Fixed
+- MCP toolkit: default PlatformIO environment detection and UTF-8 output for generated files.
 - Studio: ModelMistress metadata requests (catalog, protocol status, plan, unload) are now bounded at 20 s instead of inheriting the 120 s inference timeout, and a timeout gives a clear message. Load and inference are bounded at 300 s for slower hosts.
 - Studio: inference duration and tokens/s are read from the hub's llama.cpp `timings` fields, so they now display.
 - Studio: corrected the Models sidebar text, which still said loading and inference were not exposed. Stale overlapping catalog responses are ignored, the last good catalog is kept on error, and the catalog is resynchronized after a failed action.
