@@ -1,3 +1,4 @@
+mod device_commands;
 mod device_tools;
 mod integrations;
 mod protocol;
@@ -18,9 +19,19 @@ pub fn run() {
             }
 
             app.manage(serial::SerialConnection::default());
+            app.manage(device_commands::DeviceCommandState::default());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            crate::device_commands::device_command,
+            crate::device_commands::device_pair_begin,
+            crate::device_commands::device_pair_prepare,
+            crate::device_commands::device_pair_confirm,
+            crate::device_commands::device_pair_commit,
+            crate::device_commands::device_set_stream,
+            crate::device_commands::device_unpair,
+            crate::device_commands::device_forget_pairing,
+            crate::device_commands::device_pairings,
             crate::device_tools::inspect_connected_devices,
             crate::device_tools::run_mobileagents_instrumentation,
             crate::device_tools::compile_firmware,

@@ -25,3 +25,6 @@ tauri = { version = "2.11.3", features = [] }
 tauri-plugin-log = "2"
 serialport = { version = "4.7", default-features = false }
 reqwest = { version = "0.13.4", features = ["json"] }
+x25519-dalek = { version = "2", features = ["static_secrets"] }
+blake2 = "0.10"
+getrandom = "0.2"

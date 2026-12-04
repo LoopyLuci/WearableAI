@@ -1,5 +1,6 @@
 import { useEffect, useState, useRef, useCallback } from 'react';
 import { invoke as tauriInvoke, isTauri } from '@tauri-apps/api/core';
+import { DeviceCommands, type CommandRecordSink, type EventRecord, type RespRecord } from './DeviceCommands';
 
 type Tab = 'devices' | 'telemetry' | 'models' | 'build' | 'cli' | 'integrations' | 'protocols' | 'settings';
 
@@ -28,6 +29,7 @@ interface DeviceCapabilities {
   gyro_unit: string;
   audio: boolean;
   init_error: number | null;
+  commands?: number;
 }
 
 interface ImuRecord {
@@ -44,7 +46,7 @@ interface DeviceError {
   code: number;
 }
 
-type DeviceRecord = DeviceCapabilities | ImuRecord | DeviceError;
+type DeviceRecord = DeviceCapabilities | ImuRecord | DeviceError | RespRecord | EventRecord;
 
 interface SerialReadBatch {
   records: DeviceRecord[];
@@ -325,6 +327,7 @@ export default function App() {
   );
   const [telemetryHistory, setTelemetryHistory] = useState(loadTelemetryHistory);
   const [serialConnected, setSerialConnected] = useState(false);
+  const deviceCommandSink: CommandRecordSink = useRef(null);
   const [serialError, setSerialError] = useState('');
   const [serialOutput, setSerialOutput] = useState('');
   const [serialReadPolls, setSerialReadPolls] = useState(0);
@@ -758,6 +761,7 @@ export default function App() {
           setSerialBytesRead((current) => current + batch.bytesRead);
         }
         if (active && batch.records.length > 0) {
+          deviceCommandSink.current?.(batch.records);
           const samples = batch.records.filter((record): record is ImuRecord => record.type === 'imu');
           const capabilityRecords = batch.records.filter(
             (record): record is DeviceCapabilities => record.type === 'capabilities',
@@ -1039,6 +1043,12 @@ export default function App() {
                     </p>
                   )}
                 </section>
+              )}
+              {serialConnected && deviceCapabilities?.commands === 1 && (
+                <DeviceCommands sink={deviceCommandSink} connected={serialConnected} />
+              )}
+              {serialConnected && deviceCapabilities && deviceCapabilities.commands === undefined && (
+                <p style={{ color: '#aab6c8' }}>This firmware does not advertise the command channel; device commands are unavailable.</p>
               )}
               {serialConnected && (
                 <section aria-label="USB serial output" style={{ marginTop: 16 }}>

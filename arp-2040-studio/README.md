@@ -37,6 +37,10 @@ To probe the public A2A HTTP and external ACP stdio wire protocols against the r
 requires loopback, and does not generate model output. Add `-RunChat` only after a model is loaded to exercise streamed
 ACP prompts and A2A `SendMessage` end to end.
 
+## Device commands
+
+When connected firmware advertises `"commands":1` (firmware 0.2.0 and later), the **Devices** tab shows a command panel. Ping, Device info and Device status are read-only. Pairing exchanges X25519 keys over USB. Studio checks the device's 6-digit comparison code, and the board must be held face down for 1.5 s to confirm. Once paired, stream changes and unpairing are authenticated with a single-use challenge and a MAC. Every state-changing action asks for confirmation first. The host identity and pairing keys are stored in the app data folder as `device-host-identity.json` and `device-pairings.json` (not yet protected by OS key storage). The specification is in `../arp-2040/docs/docs/command-protocol.md`.
+
 ## Ecosystem integrations
 
 The **Integrations** screen includes a read-only ComputeFabric overview. It calls `POST /api/v1/status`,

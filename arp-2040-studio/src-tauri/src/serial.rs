@@ -1,7 +1,7 @@
 use crate::protocol::{JsonlDecoder, SerialReadBatch};
 use serde::Serialize;
 use serialport::{SerialPort, SerialPortType};
-use std::io::Read;
+use std::io::{Read, Write};
 use std::sync::Mutex;
 use std::time::Duration;
 use tauri::State;
@@ -13,6 +13,26 @@ const MAX_READ_BYTES: usize = 4096;
 pub struct SerialConnection {
     port: Mutex<Option<Box<dyn SerialPort>>>,
     decoder: Mutex<JsonlDecoder>,
+}
+
+impl SerialConnection {
+    /// Writes one newline-terminated command line to the open device port.
+    pub(crate) fn write_line(&self, line: &str) -> Result<(), String> {
+        if line.contains('\n') || line.len() > crate::device_commands::MAX_COMMAND_LINE {
+            return Err("Refusing to send a malformed or oversized device command.".to_owned());
+        }
+        let mut current = self
+            .port
+            .lock()
+            .map_err(|_| "Serial connection state is unavailable.".to_owned())?;
+        let port = current
+            .as_mut()
+            .ok_or_else(|| "Open the device's serial port before sending commands.".to_owned())?;
+        port.write_all(line.as_bytes())
+            .and_then(|()| port.write_all(b"\n"))
+            .and_then(|()| port.flush())
+            .map_err(|error| format!("Could not send the device command: {error}"))
+    }
 }
 
 #[derive(Serialize)]

@@ -18,6 +18,9 @@ pub enum DeviceRecord {
         gyro_unit: String,
         audio: bool,
         init_error: Option<i32>,
+        /// Command channel version advertised by firmware that accepts host commands.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        commands: Option<u8>,
     },
     Imu {
         seq: u32,
@@ -29,7 +32,30 @@ pub enum DeviceRecord {
         operation: String,
         code: i32,
     },
+    /// Reply to a host command (command channel v1); never interleaved inside other records.
+    Resp {
+        id: u32,
+        op: String,
+        ok: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        result: Option<serde_json::Value>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        error: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        code: Option<i32>,
+    },
+    /// Asynchronous device notification (for example a physical pairing confirmation).
+    Event {
+        event: String,
+    },
 }
+
+const DEVICE_EVENTS: [&str; 4] = [
+    "pair_confirmed",
+    "pair_expired",
+    "pairings_reset",
+    "reset_expired",
+];
 
 impl DeviceRecord {
     fn is_valid(&self) -> bool {
@@ -63,6 +89,16 @@ impl DeviceRecord {
                         .all(|value| value.is_finite() && value.abs() <= 2000.0)
             }
             Self::Error { operation, .. } => !operation.trim().is_empty(),
+            Self::Resp {
+                ok, result, error, ..
+            } => {
+                if *ok {
+                    result.as_ref().is_some_and(serde_json::Value::is_object) && error.is_none()
+                } else {
+                    error.as_ref().is_some_and(|value| !value.trim().is_empty()) && result.is_none()
+                }
+            }
+            Self::Event { event } => DEVICE_EVENTS.contains(&event.as_str()),
         }
     }
 }
@@ -127,6 +163,56 @@ impl JsonlDecoder {
 #[cfg(test)]
 mod tests {
     use super::{DeviceRecord, JsonlDecoder};
+
+    #[test]
+    fn demultiplexes_command_responses_and_events_between_telemetry_records() {
+        let mut decoder = JsonlDecoder::default();
+        let stream = concat!(
+            r#"{"type":"imu","seq":1,"timestamp_ms":10,"accel_g":[0,0,1],"gyro_dps":[0,0,0]}"#,
+            "\n",
+            r#"{"type":"resp","id":4,"op":"ping","ok":true,"result":{"uptime_ms":10}}"#,
+            "\r\n",
+            r#"{"type":"event","event":"pair_confirmed"}"#,
+            "\n",
+            r#"{"type":"resp","id":5,"op":"set_stream","ok":false,"error":"not_paired","code":-1}"#,
+            "\n",
+            r#"{"type":"resp","id":6,"op":"ping","ok":true}"#,
+            "\n",
+            r#"{"type":"event","event":"format_everything"}"#,
+            "\n",
+            r#"{"type":"capabilities","protocol":"arp2040-jsonl","version":1,"device":"nano","imu":true,"sample_rate_hz":20,"sensor_rate_hz":104,"accel_unit":"g","gyro_unit":"dps","audio":false,"init_error":null,"commands":1}"#,
+            "\n",
+        );
+        let batch = decoder.push(stream.as_bytes());
+        assert_eq!(batch.malformed_records, 2);
+        assert_eq!(batch.records.len(), 5);
+        assert!(matches!(
+            batch.records[1],
+            DeviceRecord::Resp {
+                id: 4,
+                ok: true,
+                ..
+            }
+        ));
+        assert!(
+            matches!(&batch.records[2], DeviceRecord::Event { event } if event == "pair_confirmed")
+        );
+        assert!(matches!(
+            &batch.records[3],
+            DeviceRecord::Resp {
+                ok: false,
+                code: Some(-1),
+                ..
+            }
+        ));
+        assert!(matches!(
+            batch.records[4],
+            DeviceRecord::Capabilities {
+                commands: Some(1),
+                ..
+            }
+        ));
+    }
 
     const CAPABILITIES: &str = r#"{"type":"capabilities","protocol":"arp2040-jsonl","version":1,"device":"nano-rp2040-connect","imu":true,"sample_rate_hz":20,"sensor_rate_hz":104,"accel_unit":"g","gyro_unit":"dps","audio":false,"init_error":null}"#;
     const IMU_SAMPLE: &str = r#"{"type":"imu","seq":7,"timestamp_ms":350,"accel_g":[0.0,0.0,1.0],"gyro_dps":[0.1,-0.2,0.3]}"#;
