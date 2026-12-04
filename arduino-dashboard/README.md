@@ -19,6 +19,11 @@ python scripts\build_runner.py dashboard
 
 Open http://localhost:8080
 
+The dashboard binds to `127.0.0.1` by default and is intended for local use.
+It currently has no authentication, rejects non-loopback Host headers and
+cross-origin state-changing HTTP/WebSocket requests, and must not be exposed to
+a network until authenticated pairing and access controls are implemented.
+
 ## Features
 
 - COM/BLE/Wi-Fi connectivity

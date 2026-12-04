@@ -10,7 +10,7 @@ FastAPI + WebSocket server providing:
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException, Form
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from fastapi.middleware.cors import CORSMiddleware
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 from pathlib import Path
 import asyncio
 import json
@@ -22,6 +22,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Dict, Optional, Any
 from dataclasses import dataclass, field, asdict
+from urllib.parse import urlsplit
 
 # Add parent to path for imports
 sys.path.insert(0, str(Path(__file__).parent.parent / "host-tools"))
@@ -36,14 +37,55 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("arduino-dashboard")
 
 app = FastAPI(title="Arduino Dashboard", version="1.0.0")
-
 app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    TrustedHostMiddleware,
+    allowed_hosts=["localhost", "127.0.0.1", "[::1]"],
 )
+
+
+def _is_same_origin(origin: str, target_url: str) -> bool:
+    try:
+        origin_parts = urlsplit(origin)
+        target_parts = urlsplit(target_url)
+        target_scheme = {"ws": "http", "wss": "https"}.get(
+            target_parts.scheme,
+            target_parts.scheme,
+        )
+        if (
+            origin_parts.scheme not in {"http", "https"}
+            or origin_parts.hostname is None
+            or target_parts.hostname is None
+            or origin_parts.username is not None
+            or origin_parts.password is not None
+            or origin_parts.path not in {"", "/"}
+            or origin_parts.query
+            or origin_parts.fragment
+        ):
+            return False
+
+        def effective_port(parts, scheme: str) -> int:
+            return parts.port or (443 if scheme == "https" else 80)
+
+        return (
+            origin_parts.scheme == target_scheme
+            and origin_parts.hostname.lower() == target_parts.hostname.lower()
+            and effective_port(origin_parts, origin_parts.scheme)
+            == effective_port(target_parts, target_scheme)
+        )
+    except ValueError:
+        return False
+
+
+@app.middleware("http")
+async def reject_cross_origin_mutations(request, call_next):
+    if request.method not in {"GET", "HEAD", "OPTIONS"}:
+        origin = request.headers.get("origin")
+        if origin and not _is_same_origin(origin, str(request.url)):
+            return JSONResponse(
+                status_code=403,
+                content={"detail": "Cross-origin requests are not allowed."},
+            )
+    return await call_next(request)
 
 # ===== State Management =====
 
@@ -547,6 +589,10 @@ async def get_latest_telemetry():
 
 @app.websocket("/ws")
 async def websocket_endpoint(websocket: WebSocket):
+    origin = websocket.headers.get("origin")
+    if origin and not _is_same_origin(origin, str(websocket.url)):
+        await websocket.close(code=1008, reason="Cross-origin WebSocket connections are not allowed.")
+        return
     await websocket.accept()
     state.active_websockets.append(websocket)
     logger.info(f"WebSocket connected, total: {len(state.active_websockets)}")
@@ -755,4 +801,4 @@ if frontend_path.exists():
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run(app, host="0.0.0.0", port=8080, log_level="info")
+    uvicorn.run(app, host="127.0.0.1", port=8080, log_level="info")

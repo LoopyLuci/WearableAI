@@ -56,6 +56,54 @@ def test_backend_import():
     import main
     assert main.app is not None
     assert main.state is not None
+    assert all(middleware.cls.__name__ != "CORSMiddleware" for middleware in main.app.user_middleware)
+
+def test_dashboard_defaults_to_loopback():
+    """Keep the unauthenticated dashboard local by default."""
+    import inspect
+    sys.path.insert(0, str(Path(__file__).parent.parent / "scripts"))
+    from build_runner import start_dashboard
+    assert inspect.signature(start_dashboard).parameters["host"].default == "127.0.0.1"
+
+def test_dashboard_rejects_untrusted_host_and_cross_origin_actions():
+    from fastapi.testclient import TestClient
+    sys.path.insert(0, str(Path(__file__).parent.parent / "backend"))
+    import main
+
+    client = TestClient(main.app, base_url="http://localhost")
+    assert client.get("/api/health", headers={"host": "attacker.example"}).status_code == 400
+    for origin in ("http://attacker.example", "http://localhost:3000", "null"):
+        response = client.post(
+            "/api/connect/serial",
+            headers={"origin": origin},
+        )
+        assert response.status_code == 403
+    same_origin = client.post(
+        "/api/models/validate",
+        headers={"origin": "http://localhost"},
+    )
+    assert same_origin.status_code == 422
+
+def test_dashboard_websocket_rejects_cross_origin_and_allows_same_origin():
+    from fastapi.testclient import TestClient
+    from starlette.websockets import WebSocketDisconnect
+    sys.path.insert(0, str(Path(__file__).parent.parent / "backend"))
+    import main
+
+    client = TestClient(main.app, base_url="http://localhost")
+    with pytest.raises(WebSocketDisconnect) as error:
+        with client.websocket_connect(
+            "/ws",
+            headers={"origin": "http://attacker.example", "host": "localhost"},
+        ):
+            pass
+    assert error.value.code == 1008
+
+    with client.websocket_connect(
+        "/ws",
+        headers={"origin": "http://localhost", "host": "localhost"},
+    ) as websocket:
+        assert websocket.receive_json()["type"] == "connection"
 
 # Test TinyML pipeline
 def test_tinyml_import():

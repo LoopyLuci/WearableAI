@@ -124,7 +124,7 @@ def lint_code():
         print(f"✗ Lint failed:\n{stderr}")
     return ok
 
-def start_dashboard(host="0.0.0.0", port=8080):
+def start_dashboard(host="127.0.0.1", port=8080):
     """Start dashboard server"""
     backend_dir = DASHBOARD_DIR / "backend"
     cmd = [sys.executable, "-m", "uvicorn", "main:app", "--host", host, "--port", str(port), "--log-level", "info"]
@@ -140,7 +140,11 @@ def main():
     parser.add_argument("command", choices=["build", "flash", "build-flash", "test", "lint", "dashboard", "all"])
     parser.add_argument("--port", default="COM15", help="Serial port")
     parser.add_argument("--sketch", help="Sketch path")
-    parser.add_argument("--host", default="0.0.0.0", help="Dashboard host")
+    parser.add_argument(
+        "--host",
+        default="127.0.0.1",
+        help="Dashboard bind address (loopback by default; remote access is unauthenticated)",
+    )
     parser.add_argument("--dashboard-port", type=int, default=8080, help="Dashboard port")
     args = parser.parse_args()
     
