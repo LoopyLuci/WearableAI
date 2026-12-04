@@ -211,7 +211,7 @@ These results describe the original audit snapshot; implementation work and newe
 
 ### 2026-12-04 follow-up (command channel, integrations, readiness)
 
-- Phase 2 (secure local control plane), device side: the v1 USB command channel is implemented with USB pairing (X25519, physical confirmation), challenge+MAC-authenticated state changes, and NOT_READY semantics. It is host-tested in C++, Python and Rust; hardware validation is pending a flash. See `arp-2040/docs/docs/command-protocol.md` and ADRs 0001/0002. Radios remain off.
+- Phase 2 (secure local control plane), device side: the v1 USB command channel is implemented with USB pairing (X25519, physical confirmation), challenge+MAC-authenticated state changes, and NOT_READY semantics. It is host-tested in C++, Python and Rust; firmware 0.2.0 was flashed and passed 27 of 27 on-board checks that need no physical action (2026-12-04); the face-down pairing steps are still to be validated by a person. See `arp-2040/docs/docs/command-protocol.md` and ADRs 0001/0002. Radios remain off.
 - Phase 5 (integration): Studio has confirmed ComputeFabric submit/cancel (validated against the local daemon) and a TransferDaemon control-hub panel (contacts, invites, transfers; mock-tested). Gaps are in `docs/TRANSFERD_INTEGRATION.md`.
 - Kindle OTG test prepared (`docs/KINDLE_OTG_TEST.md`). Parity matrix, EOL board risk and the readiness checklist are in `docs/PARITY_AND_PRODUCTION_READINESS.md`.
 - Dashboard tests no longer rewrite committed model binaries. The firmware CI build no longer depends on a bogus `lib_deps` entry.

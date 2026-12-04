@@ -1,6 +1,6 @@
 # ARP-2040 command channel, version 1
 
-**Status:** Implemented in firmware 0.2.0, Studio, the host MCP server (read-only queries) and the Python simulator. Host-tested; **not yet validated on hardware** (see "Hardware validation").
+**Status:** Implemented in firmware 0.2.0, Studio, the host MCP server (read-only queries) and the Python simulator. Host-tested, and flashed and validated on a real board on 2026-12-04 **except the physical face-down pairing steps**, which still need a person (see "Hardware validation").
 
 The command channel lets a host send commands to the Nano RP2040 Connect over the same USB CDC link that carries `arp2040-jsonl` v1 telemetry, without changing or interrupting the telemetry contract. The decision record is `docs/adr/0001-device-command-channel.md`, and the pairing defaults are in `docs/adr/0002-device-pairing-defaults.md`.
 
@@ -84,10 +84,28 @@ Events: `pair_confirmed`, `pair_expired`, `pairings_reset`, `reset_expired`.
 
 Crypto libraries: Monocypher 4.0.2 (vendored, CC0/BSD-2) in firmware; `x25519-dalek` and `blake2` in Studio; `cryptography` and `hashlib` in Python.
 
-## Hardware validation (to do with the board attached)
+## Hardware validation
 
-1. Flash firmware 0.2.0 (`pio run -e nanorp2040connect -t upload` from `arp-2040/firmware`). It is reversible: re-flash the previous build, or use BOOTSEL (double-tap reset) to recover. The firmware writes no flash.
-2. In Studio's Devices tab, open COM20 and check that telemetry still plots with zero sequence gaps and that `capabilities` shows `commands: 1`.
-3. Ping, Device info (`rng: ok`), Device status.
-4. Pair: hold the board face down when prompted, then Finish pairing. Change the rate to 10 Hz, then turn streaming off and on, and confirm the telemetry cadence changes.
-5. Unpair, and confirm that Apply is refused. Then test "Reset all device pairings" with a 5 s face-down hold.
+**Done 2026-12-04** (Nano RP2040 Connect on COM20, firmware 0.2.0 built from `4e51cbd`, flashed with `picotool load -v -x`, flash verified): 27 of 27 checks passed in Phase A, which needs no physical action. These cover 20 Hz telemetry with no gaps, `capabilities.commands:1`, ping/info/status/challenge, every unpaired rejection (`not_paired`, `unauthorized`, `no_pending_pairing`, `confirm_required`, `busy`, `bad_version`, `unknown_op`, `bad_frame`, `bad_args`, `line_too_long`), the on-board X25519/BLAKE2b comparison code matching the host's, and 40 interleaved commands with zero telemetry gaps. The report is `arp-2040/tests/hardware/results/2026-12-04-phase-a.json`. Studio's Devices tab was also checked against the board (read-only queries).
+
+**Still needs a person** (Phase B): pairing needs the board held face down (az at or below -0.8 g for 1.5 s). Close any program that has COM20 open (including a connected Studio Devices tab), then run from `arp-2040`:
+
+```powershell
+python tests/hardware/validate_command_channel.py --port COM20 --pair            # pairing, set_stream, replay, unpair
+python tests/hardware/validate_command_channel.py --port COM20 --pair --reset    # also the 5 s reset hold
+```
+
+The script prints the code and says when to flip the board face down (you have 60 s). Alternatively use Studio: Devices, open COM20, **Pair this device**, compare the code, hold the board face down, **Finish pairing**, then change the rate and unpair.
+
+### Restore the previous firmware
+
+The pre-0.2.0 image is `C:\Users\limpi\wai-shots\firmware-before-commands.bin` (117,840 bytes, SHA-256 `9E517A6A2E6A8725B2F1C586829B6AD8C77AE3C84CFB804A7D78D9A4CC917BA7`; it matched the board's flash byte for byte before flashing). A full 16 MB image of the flash is `flash-full-before-0.2.0.bin` in the same folder (SHA-256 `BAFFD763C74B35A77B5EEAA9AE2F3A7767F63F94106771CB438D67A485E959EA`).
+
+```powershell
+# 1. Enter the ROM bootloader (or double-tap the reset button)
+$p = New-Object System.IO.Ports.SerialPort COM20,1200; $p.Open(); Start-Sleep -m 300; $p.Close()
+# 2. Flash and verify, then reboot
+& C:\Users\limpi\.platformio\packages\tool-rp2040tools\picotool.exe load -v -x C:\Users\limpi\wai-shots\firmware-before-commands.bin -t bin -o 0x10000000
+```
+
+Use `flash-full-before-0.2.0.bin` in step 2 to restore the whole flash (several minutes). Without a working USB port, hold BOOTSEL while plugging the board in; the drive `RPI-RP2` appears.

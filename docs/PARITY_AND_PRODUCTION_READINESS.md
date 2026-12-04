@@ -51,7 +51,7 @@ The board's ATECC608A secure element could hold device keys on the current board
 | Area | State | Next step |
 |---|---|---|
 | CI | ✅ green, with firmware compile, host C++ tests, Python, and the Studio build and tests. Actions moved to Node 24 majors | Add Android (MobileAgents) gates, a Rust `clippy`/`fmt --check` gate for new modules, and a release build |
-| Device authentication | ✅ USB pairing, MAC-authenticated commands, gesture-gated reset (host-tested) | **Flash 0.2.0 and validate on hardware** (user step); then persist pairings in a reserved flash sector |
+| Device authentication | ✅ USB pairing, MAC-authenticated commands, gesture-gated reset (host-tested; hardware-validated except the physical gesture) | 0.2.0 is flashed and 27/27 no-gesture checks passed on hardware; **finish the face-down pairing validation** (user step), then persist pairings in a reserved flash sector |
 | Studio key storage | 🟡 plaintext JSON in app data | Wrap with DPAPI (Windows), Keychain (macOS) or libsecret |
 | Firmware updates | ❌ manual `picotool` only | Signed images (Ed25519 via Monocypher) and an A/B or ROM-bootloader recovery path, after the board decision |
 | Radios | ❌ off by design | AEAD framing over BLE GATT/TCP (ADR 0002), after flash persistence |

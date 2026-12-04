@@ -1,0 +1,137 @@
+[
+  {
+    "check": "telemetry streams ~20 Hz with no sequence gaps",
+    "pass": true,
+    "detail": "{'count': 100, 'gaps': 0, 'hz': 20.0}"
+  },
+  {
+    "check": "capabilities advertises commands:1 and keeps the v1 fields",
+    "pass": true,
+    "detail": "{\"type\": \"capabilities\", \"protocol\": \"arp2040-jsonl\", \"version\": 1, \"device\": \"nano-rp2040-connect\", \"imu\": true, \"sample_rate_hz\": 20, \"sensor_rate_hz\": 104, \"accel_unit\": \"g\", \"gyro_unit\": \"dps\", \"audio\": false, \"init_error\": null, \"commands\": 1}"
+  },
+  {
+    "check": "ping",
+    "pass": true,
+    "detail": "{'uptime_ms': 76911}"
+  },
+  {
+    "check": "info: firmware 0.2.0, commands 1, rng ok, radios disabled, RAM-only pairings, 0 paired",
+    "pass": true,
+    "detail": "{\"firmware\": \"0.2.0\", \"rng\": \"ok\", \"radios\": \"disabled\", \"paired_hosts\": 0}"
+  },
+  {
+    "check": "status: IMU ready, streaming at 20 Hz, nothing pending",
+    "pass": true,
+    "detail": "{\"imu\": true, \"stream\": true, \"rate_hz\": 20, \"samples\": 1538, \"commands_received\": 3, \"commands_rejected\": 0, \"pairing_pending\": false, \"reset_pending\": false}"
+  },
+  {
+    "check": "challenge returns a 16-byte nonce",
+    "pass": true,
+    "detail": ""
+  },
+  {
+    "check": "set_stream from an unpaired host is rejected (not_paired, NOT_READY -1)",
+    "pass": true,
+    "detail": "(False, 'not_paired', -1)"
+  },
+  {
+    "check": "set_stream with no auth fields is rejected (unauthorized -9)",
+    "pass": true,
+    "detail": "(False, 'unauthorized', -9)"
+  },
+  {
+    "check": "unpair from an unpaired host is rejected (not_paired)",
+    "pass": true,
+    "detail": "(False, 'not_paired', -1)"
+  },
+  {
+    "check": "pair_confirm with no pending pairing is rejected (-4)",
+    "pass": true,
+    "detail": "(False, 'no_pending_pairing', -4)"
+  },
+  {
+    "check": "stream was not changed by rejected commands",
+    "pass": true,
+    "detail": ""
+  },
+  {
+    "check": "unsupported version is rejected (bad_version -12)",
+    "pass": true,
+    "detail": "(False, 'bad_version', -12)"
+  },
+  {
+    "check": "unknown op is rejected and not echoed (unknown_op -3)",
+    "pass": true,
+    "detail": "{'type': 'resp', 'id': 901, 'op': '', 'ok': False, 'error': 'unknown_op', 'code': -3, '_t': 85524.046}"
+  },
+  {
+    "check": "garbage line is rejected (bad_frame -3)",
+    "pass": true,
+    "detail": "(False, 'bad_frame', -3)"
+  },
+  {
+    "check": "pair_begin with a bad key is rejected (bad_args -3)",
+    "pass": true,
+    "detail": "(False, 'bad_args', -3)"
+  },
+  {
+    "check": "oversize line (>512 B) is rejected (line_too_long -3) and the next command works",
+    "pass": true,
+    "detail": "(False, 'line_too_long', -3)"
+  },
+  {
+    "check": "pair_begin on hardware: device public key matches info",
+    "pass": true,
+    "detail": ""
+  },
+  {
+    "check": "pair_begin on hardware: 6-digit comparison code equals the host-side X25519/BLAKE2b result",
+    "pass": true,
+    "detail": "device=201335 host=201335"
+  },
+  {
+    "check": "pair_begin asks for the face-down gesture",
+    "pass": true,
+    "detail": ""
+  },
+  {
+    "check": "status shows a pairing pending",
+    "pass": true,
+    "detail": ""
+  },
+  {
+    "check": "pair_confirm with a correct MAC but no gesture is refused (confirm_required, NOT_READY -1)",
+    "pass": true,
+    "detail": "(False, 'confirm_required', -1)"
+  },
+  {
+    "check": "second pair_begin while pending is busy (-6)",
+    "pass": true,
+    "detail": "(False, 'busy', -6)"
+  },
+  {
+    "check": "pair_cancel clears the pending pairing",
+    "pass": true,
+    "detail": ""
+  },
+  {
+    "check": "pair_confirm with a wrong key is unauthorized and abandons the pairing",
+    "pass": true,
+    "detail": "(False, 'unauthorized', -9)"
+  },
+  {
+    "check": "telemetry has no gaps and every line parses while 40 commands interleave",
+    "pass": true,
+    "detail": "{'count': 71, 'gaps': 0, 'hz': 20.2} bad=0"
+  },
+  {
+    "check": "device identity is unchanged and nothing got paired",
+    "pass": true,
+    "detail": ""
+  },
+  {
+    "check": "rejection counters advanced and the stream is still 20 Hz",
+    "pass": true,
+    "detail": "{\"imu\": true, \"stream\": true, \"rate_hz\": 20, \"samples\": 1640, \"commands_received\": 67, \"commands_rejected\": 12, \"pairing_pending\": false, \"reset_pending\": false}"
+  }
+]

@@ -18,4 +18,4 @@
 - Old hosts are unaffected. They never send commands, so they never receive `resp` records.
 - On USB, physical access is still a strong capability. The face-down gesture is a deliberate-action check, not protection against an attacker who controls the host.
 - Device pairings are volatile until a flash region is validated on hardware (ADR 0002).
-- Hardware validation of the new firmware is pending (see `arp-2040/docs/docs/command-protocol.md`).
+- Hardware validation: firmware 0.2.0 passed 27 of 27 on-board checks without physical action (2026-12-04). The face-down pairing steps still need a person (see `arp-2040/docs/docs/command-protocol.md`).

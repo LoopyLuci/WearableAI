@@ -24,4 +24,4 @@ App-layer MAC authenticates commands, but telemetry and replies would still be p
 ## Consequences
 
 - Secure defaults are in place and tested on host (C++, Python, Rust) for the USB channel.
-- Hardware validation of pairing (gesture thresholds, entropy health on the real ROSC) is pending until the board is flashed with firmware 0.2.0.
+- On the real board the RNG reports healthy and the on-board X25519/BLAKE2b comparison code matches the host's. The face-down gesture thresholds are not yet validated; that needs a person (see `command-protocol.md`).

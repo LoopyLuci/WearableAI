@@ -1,6 +1,6 @@
 # WearableAI Implementation Handoff
 
-**Last updated:** 2026-12-04, about 4:10 PM ET (America/New_York)
+**Last updated:** 2026-12-04, about 6:00 PM ET (America/New_York)
 
 ## Status
 
@@ -12,16 +12,44 @@ The requested backlog (items 0-7) was worked through in order, in small slices. 
 |---|---|---|
 | 0a | Branch protection | Classic protection on `main`: 4 required contexts (test-dashboard, test-mcp-toolkit, test-arp2040-unit, test-arp2040-integration), strict, 1 approving review, admins not enforced. All 4 jobs still exist, so **nothing was changed**. Making build-studio, build-firmware or test-mcp-toolkit-windows required is the owner's choice. |
 | 0b | Model binaries rewritten | **Fixed** (`f275453`). The dashboard TinyML tests wrote to `arp-2040/models`. `ARP2040_MODELS_DIR` plus `arduino-dashboard/tests/conftest.py` now redirect them to a temp dir, and a regression test guards this. The committed binaries were restored. |
-| 1 | Device command channel | **Implemented and host-tested, not flashed.** Spec: `arp-2040/docs/docs/command-protocol.md`. Decisions: ADR `docs/adr/0001`. Firmware 0.2.0, Studio Devices panel, MCP `device_query` (read-only), Python simulator, and shared vectors checked in C++, Python and Rust. |
+| 1 | Device command channel | **Implemented, host-tested, flashed and hardware-validated except the face-down pairing steps (see "Hardware validation").** Spec: `arp-2040/docs/docs/command-protocol.md`. Decisions: ADR `docs/adr/0001`. Firmware 0.2.0, Studio Devices panel, MCP `device_query` (read-only), Python simulator, and shared vectors checked in C++, Python and Rust. |
 | 2 | ComputeFabric | **Implemented.** Typed echo/sleep single-task submit, plus cancel. Both prepare natively and need a single-use, 2-minute confirmation. Validated against the local `cfd` on `127.0.0.1:7878` (submit, then cancel of a running job `job-a242d011839bd6e9ab0c1c1cab`). |
 | 3 | Transferd | **Implemented against TransferDaemon's control hub, with mock-hub tests.** Contacts and safety numbers, `tdov2:` invites, removal, and send/cancel. Not run live: the daemon was not running (stale `control.json`). Transferd's GUI-node control remains a documented gap. See `docs/TRANSFERD_INTEGRATION.md`. |
 | 4 | Secure pairing defaults | ADR `docs/adr/0002` sets **user-changeable defaults**: per-device X25519 keys, physical-gesture out-of-band confirmation plus a verified 6-digit code, up to 4 RAM-only pairings, unpair, gesture-gated reset that rotates identity, and **radios off**. |
 | 5 | Kindle OTG | Kindle on ADB (KFTRWI, API 28, USB host = true, dual-role port). Nothing is on OTG, and MobileAgents is not installed. **Prepared** `docs/KINDLE_OTG_TEST.md` and `arp-2040-studio/tools/kindle-otg-check.ps1` (read-only preflight/collect). |
 | 6-7 | Parity and production | `docs/PARITY_AND_PRODUCTION_READINESS.md`. Clear wins shipped: a firmware `lib_deps` fix (clean CI builds were broken by a bogus arduino-pico entry), an explicit host C++ test step in CI, and CI actions on Node 24 majors. The EOL board decision is open. |
 
-## Flashing decision
+## Hardware validation (2026-12-04, about 5:45 PM ET)
 
-COM20 (Nano RP2040 Connect) is attached, but this handoff and the roadmap never declared flashing safe and reversible ("flash only through an explicit, verified workflow"), so **0.2.0 was not flashed**. Flashing is low-risk: the RP2040 ROM bootloader (double-tap reset / BOOTSEL) always allows re-flashing, and the previous build is saved at `C:\Users\limpi\wai-shots\firmware-before-commands.bin`. Firmware 0.2.0 writes no flash. The validation steps are in `command-protocol.md` under "Hardware validation".
+The user approved flashing. Firmware 0.2.0 was built from the committed `main` (`4e51cbd`, clean tree) and flashed to the Nano RP2040 Connect on COM20.
+
+**Backup:**
+- `firmware-before-commands.bin` (117,840 bytes, SHA-256 `9E517A6A...C917BA7`) is valid: after a 1200-bps touch put the board in the ROM bootloader, a `picotool save` of the flash matched the file **byte for byte**.
+- A full 16 MB flash image was also saved: `C:\Users\limpi\wai-shots\flash-full-before-0.2.0.bin` (SHA-256 `BAFFD763...E959EA`).
+- The flash holds leftover data from an older, larger image after the backup region, up to `0x2E000`. It is not part of the running image and is harmless.
+- The exact restore commands are in `arp-2040/docs/docs/command-protocol.md` under "Restore the previous firmware".
+
+**Flash:** `picotool load -v -x firmware.bin -t bin -o 0x10000000` (the method `pio run -t upload` uses). Verify passed, the board rebooted onto COM20 as 2341:005E, and no restore was needed. Before flashing, the old firmware was confirmed streaming (no `commands` field).
+
+**Results** from `arp-2040/tests/hardware/validate_command_channel.py --port COM20`: **27 of 27 passed**, no physical action needed. The report is in `arp-2040/tests/hardware/results/`.
+
+| Check | Result |
+|---|---|
+| Telemetry | 20.0 Hz, 0 sequence gaps over 5 s. `capabilities` keeps the v1 fields plus `commands:1`. |
+| Read-only | `ping`, `info` (firmware 0.2.0, rng ok, radios disabled, RAM-only pairings, 0 paired), `status` and `challenge` all work. |
+| NOT_READY / rejections without a pairing | `set_stream` and `unpair` from an unpaired host give `not_paired` (-1). `set_stream` with no auth fields gives `unauthorized` (-9). `pair_confirm` with nothing pending gives -4. `pair_confirm` with a valid MAC but no gesture gives `confirm_required` (-1). A second `pair_begin` gives `busy` (-6). A wrong key gives `unauthorized` and abandons the pairing. The stream is unchanged by all rejections. |
+| Malformed input | `bad_version` (-12), `unknown_op` (not echoed), `bad_frame`, `bad_args`, and `line_too_long` for a 600-byte line, after which the next command works. |
+| Crypto on the real board | `pair_begin` returns the device key from `info`. Its 6-digit code equals the host-side X25519/BLAKE2b result (201335 = 201335). |
+| Multiplexing | 40 interleaved commands: 0 telemetry gaps, 0 unparseable lines. Device identity unchanged, 0 pairings. |
+| Not tested (needs a person) | Pairing confirmation by the face-down gesture. Then, over a real pairing: `set_stream` rate and on/off effects, challenge replay rejection, `unpair`, and the `reset_pairings` 5 s hold. |
+
+**What the user must do physically:** close anything holding COM20, then run `python tests/hardware/validate_command_channel.py --port COM20 --pair` (add `--reset` to also test the 5 s reset) from `arp-2040`. When the script prints the code, hold the board flat and face down for about 2 s (and 6 s for reset). Or use Studio: Devices, open COM20, **Pair this device**, **Finish pairing**.
+
+**Studio rebuilt** with `cargo tauri build --no-bundle` (release, frontend embedded; `cargo test` and `npm run build` were already green) and restarted normally: `src-tauri\target\release\app.exe`, no debug port, no Vite server (the old debug app and dev server were stopped). Checked in that build through a temporary loopback WebView2 session:
+- The Devices tab lists COM20 (2341:005e) and connects. Capabilities show `commands:1`, and Ping, Device info and Device status work against the board. Apply is disabled while unpaired.
+- ComputeFabric loads (node `shivati`, 3 peers linked). The job-action dialog opens and Discard closes it without sending anything. The API catalog loads (122 operations).
+- TransferDaemon reports "not running" (expected). The Transferd status panel waits for its Settings toggle.
+- The Studio window is not connected to COM20 now, so the port is free.
 
 ## Tests at handoff
 
@@ -50,9 +78,10 @@ The CI run for `08646d0` failed only in build-firmware: a clean install of the a
 
 ## Runtime state at handoff
 
-- The Studio debug `app.exe` started at 1:07 PM ET is **still running an old backend**. The Vite dev server (`127.0.0.1:5173`) hot-reloads the new panels, but their native commands (`device_*`, `compute_fabric_prepare_*`, `transferdaemon_*`) exist only after rebuilding and restarting. `cargo build` cannot replace `app.exe` while it runs.
-- ModelMistress hub `127.0.0.1:7871`: no models loaded. ComputeFabric `cfd` on `127.0.0.1:7878` (loopback admin, no token). TransferDaemon is not running.
-- Scratch (commit messages, edit scripts, CONTROL.md copy): `C:\Users\limpi\wai-shots\`.
+- Studio (release build, normal mode) is running and not connected to COM20. No Vite server is running.
+- The board runs firmware 0.2.0 at 20 Hz with no pairings (RAM only; a power cycle also clears them).
+- ModelMistress hub ``127.0.0.1:7871``: no models loaded. ComputeFabric ``cfd`` on ``127.0.0.1:7878``. TransferDaemon is not running.
+- Scratch, backups and flash images: ``C:\Users\limpi\wai-shots\``.
 
 ## Worktree caution
 
@@ -60,7 +89,7 @@ The CI run for `08646d0` failed only in build-firmware: a clean install of the a
 
 ## Needs the user
 
-1. **Flash firmware 0.2.0 and validate it** (or say so, and an agent can flash it): `command-protocol.md` "Hardware validation". This includes checking the face-down gesture thresholds and `rng: ok` on the real board.
+1. **Finish hardware validation (face-down pairing):** see "Hardware validation" above. Firmware 0.2.0 is already flashed.
 2. **Kindle OTG:** install MobileAgents on the Kindle, get a USB-C OTG adapter, and follow `docs/KINDLE_OTG_TEST.md`.
 3. **TransferDaemon live run:** start the daemon, then use Studio → Integrations → TransferDaemon (pairing between two machines).
 4. **Decisions:**

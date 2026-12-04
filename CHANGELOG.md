@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - ARP-2040 Studio: native ModelMistress Models screen with an authenticated catalog, plan-gated load, confirmed unload, and bounded local text inference (host-side only, not on-device inference).
 - Studio: catalog age and elapsed refresh time on the Models screen.
 - Firmware 0.2.0: v1 device command channel on the USB JSONL stream (`resp`/`event` records, `capabilities.commands`). It has read-only `ping`/`info`/`status`; USB pairing via X25519 confirmed by holding the board face down; challenge+MAC-authenticated `set_stream` and `unpair`; and a physical-gesture `reset_pairings`. Pairings are RAM-only and radios stay off. See `arp-2040/docs/docs/command-protocol.md` and ADRs 0001/0002.
+- Hardware validation of firmware 0.2.0 on a real Nano RP2040 Connect: `arp-2040/tests/hardware/validate_command_channel.py` (27 of 27 no-gesture checks passed; `--pair` runs the face-down pairing phase).
 - Host tests and simulator for the command channel: a portable C++ core compiled with g++, a Python reference/simulator, and shared cross-language vectors.
 - Studio: Devices-tab command panel (ping/info/status, pairing with comparison code, confirmed stream changes, unpair, forget, reset) backed by the native `device_*` commands.
 - Studio MCP server: read-only `device_query` tool (ping/info/status on a detected Nano RP2040 Connect).
