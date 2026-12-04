@@ -1,6 +1,6 @@
 fastapi>=0.110
 uvicorn>=0.27
-python-multipart>=0.0.9
+python-multipart>=0.0.34
 pyserial>=3.5
 httpx>=0.27
 pytest>=8
