@@ -5,6 +5,17 @@ All notable changes to this repository will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- ARP-2040 Studio: native ModelMistress Models screen with an authenticated catalog, plan-gated load, confirmed unload, and bounded local text inference (host-side only, not on-device inference).
+- Studio: catalog age and elapsed refresh time on the Models screen.
+
+### Fixed
+- Studio: ModelMistress metadata requests (catalog, protocol status, plan, unload) are now bounded at 20 s instead of inheriting the 120 s inference timeout, and a timeout gives a clear message. Load and inference are bounded at 300 s for slower hosts.
+- Studio: inference duration and tokens/s are read from the hub's llama.cpp `timings` fields, so they now display.
+- Studio: corrected the Models sidebar text, which still said loading and inference were not exposed. Stale overlapping catalog responses are ignored, the last good catalog is kept on error, and the catalog is resynchronized after a failed action.
+
 ## [0.1.0] - 2026-08-12
 
 ### Added
