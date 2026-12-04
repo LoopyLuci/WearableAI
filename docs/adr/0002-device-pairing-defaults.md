@@ -1,0 +1,27 @@
+# ADR 0002: Secure pairing and radio defaults (user-changeable)
+
+- **Status:** Accepted as **defaults**, 2026-12-04. These defaults were chosen without explicit product decisions from the owner, and the owner can change any of them.
+- **Context:** BLE and Wi-Fi must not be enabled without authenticated, encrypted pairing. The board has no display or button. The NINA-W102's WiFiNINA/ArduinoBLE stack provides no TLS server and no exposed LE Secure Connections bonding control.
+
+## Defaults chosen
+
+| Topic | Default | How to change |
+|---|---|---|
+| Identity | Per-device X25519 keypair generated on the board; per-installation X25519 host keypair in Studio | ADR amendment and protocol `v` bump |
+| Key agreement | X25519 → BLAKE2b-256 KDF bound to both public keys | Same |
+| Out-of-band confirmation | Physical presence (face-down hold, 1.5 s) over USB, plus a 6-digit comparison code that Studio verifies. Radio clients with a screen must also compare the code | Firmware constants `PAIR_GESTURE_MS` / `FACE_DOWN_Z_G` |
+| Pairing channel | **USB only.** Pairing over a radio is not allowed | Requires an encrypted radio transport first |
+| Stored pairings | Device: up to 4, RAM only (cleared at power cycle) until a flash region is hardware-validated. Studio: app-data JSON | Enable flash persistence after validation; move Studio keys to OS key storage |
+| Revocation | `unpair` (authenticated), Studio "Forget" | n/a |
+| Recovery/reset | `reset_pairings` + 5 s face-down hold clears all pairings and rotates the device identity; a power cycle also clears them (volatile store) | Firmware constant `RESET_GESTURE_MS` |
+| Radios | **Off by default.** The runtime firmware never initialises the NINA-W102 radio, and no command enables it | Future ADR once an encrypted transport exists |
+| Commands over radio (future) | Must use the same pairing key with AEAD (ChaCha20-Poly1305 from Monocypher) per frame, plus the challenge/MAC rules | Future ADR |
+
+## Why radios stay disabled now
+
+App-layer MAC authenticates commands, but telemetry and replies would still be plaintext over the air. The NINA stack offers no TLS server, and its BLE bonding isn't controllable from ArduinoBLE. Enabling radios needs an AEAD-encrypted framing on top of BLE GATT or TCP, a hardware-validated flash store for pairings, and on-device tests. Until then, radios stay off.
+
+## Consequences
+
+- Secure defaults are in place and tested on host (C++, Python, Rust) for the USB channel.
+- Hardware validation of pairing (gesture thresholds, entropy health on the real ROSC) is pending until the board is flashed with firmware 0.2.0.

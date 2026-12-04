@@ -10,6 +10,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - ARP-2040 Studio: native ModelMistress Models screen with an authenticated catalog, plan-gated load, confirmed unload, and bounded local text inference (host-side only, not on-device inference).
 - Studio: catalog age and elapsed refresh time on the Models screen.
+- Firmware 0.2.0: v1 device command channel on the USB JSONL stream (`resp`/`event` records, `capabilities.commands`). It has read-only `ping`/`info`/`status`; USB pairing via X25519 confirmed by holding the board face down; challenge+MAC-authenticated `set_stream` and `unpair`; and a physical-gesture `reset_pairings`. Pairings are RAM-only and radios stay off. See `arp-2040/docs/docs/command-protocol.md` and ADRs 0001/0002.
+- Host tests and simulator for the command channel: a portable C++ core compiled with g++, a Python reference/simulator, and shared cross-language vectors.
+- Studio: Devices-tab command panel (ping/info/status, pairing with comparison code, confirmed stream changes, unpair, forget, reset) backed by the native `device_*` commands.
+- Studio MCP server: read-only `device_query` tool (ping/info/status on a detected Nano RP2040 Connect).
 
 ### Changed
 - Firmware: replaced the minimal boot sketch with the read-only `arp2040-jsonl` v1 USB telemetry stream (hardware-verified on COM20); unimplemented audio/MLC/BLE paths now return NOT_READY instead of faking success; BLE advertising is disabled until pairing exists; wire header size corrected to 13 bytes.
@@ -18,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CI: added Windows toolkit tests, Studio build and Rust tests, and a firmware compile job; the workflow token is read-only; dashboard dependencies come from `arduino-dashboard/requirements.txt` (with `opentelemetry-api<1.46` for a FastAPI incompatibility); removed the root Dependabot pip entry; untracked committed `.pyc` files.
 
 ### Fixed
+- Dashboard tests no longer rewrite the committed TinyML model binaries; `ARP2040_MODELS_DIR` redirects artifacts to a temporary folder.
 - MCP toolkit: default PlatformIO environment detection and UTF-8 output for generated files.
 - Studio: ModelMistress metadata requests (catalog, protocol status, plan, unload) are now bounded at 20 s instead of inheriting the 120 s inference timeout, and a timeout gives a clear message. Load and inference are bounded at 300 s for slower hosts.
 - Studio: inference duration and tokens/s are read from the hub's llama.cpp `timings` fields, so they now display.
@@ -56,6 +61,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Fixed PlatformIO include path for `common/common_types.h`
 
 ### Fixed
+- Dashboard tests no longer rewrite the committed TinyML model binaries; `ARP2040_MODELS_DIR` redirects artifacts to a temporary folder.
 - Removed committed caches, build artifacts, `.bak` files, `.egg-info`, `.pio`, and `.pytest_cache` from history
 - Resolved spurious binary diffs on model artifacts caused by line-ending normalization
 - Fixed LSP diagnostics for `common_types.h` include resolution in HAL headers

@@ -42,7 +42,11 @@ Required fields: `type` (`imu`), wrapping unsigned 32-bit `seq`, wrapping unsign
 
 Required fields: `type` (`error`), non-blank `operation`, and integer `code`. A host surfaces this as a device error, not as a sample.
 
-The Rust desktop decoder and Android Kotlin decoder validate this profile, retain bounded records, and expose IMU values for UI visualization. Their parser fixtures cover fragmented/multiple lines, invalid schema, oversized records, and recovery. This is a USB-only application protocol; it is **not** the binary V1 framing above, does not include a checksum or host commands, and does not establish BLE/Wi-Fi interoperability. Keep those transports unavailable until a common wire profile and matching firmware/host contract tests are implemented.
+The Rust desktop decoder and Android Kotlin decoder validate this profile, retain bounded records, and expose IMU values for UI visualization. Their parser fixtures cover fragmented/multiple lines, invalid schema, oversized records, and recovery. This is a USB-only application protocol; it is **not** the binary V1 framing above, does not include a checksum, and does not establish BLE/Wi-Fi interoperability. Keep those transports unavailable until a common wire profile and matching firmware/host contract tests are implemented.
+
+### Command channel (`resp` and `event` records)
+
+Firmware 0.2.0 adds an optional `"commands":1` member to `capabilities` and accepts newline-delimited JSON commands from the host. Replies arrive as `resp` records and asynchronous notifications as `event` records on the same stream; telemetry records are unchanged. State-changing commands need a USB pairing (X25519), a single-use challenge and a MAC. The full specification is in [command-protocol.md](command-protocol.md), and the decisions are in `docs/adr/0001-device-command-channel.md` and `docs/adr/0002-device-pairing-defaults.md`.
 
 ## Version negotiation
 
@@ -71,9 +75,11 @@ Binary version negotiation is not implemented: `VERSION_ANNOUNCE` and `VERSION_A
 
 ## Security status and transport gates
 
-- The active USB JSONL profile carries telemetry and device errors only. It
-  provides no application authentication or encryption and defines no
-  host-to-device commands. Treat access to the USB port as physical access.
+- The active USB JSONL profile carries telemetry, device errors and the v1
+  command channel. Read-only commands are unauthenticated. State-changing
+  commands require a USB pairing confirmed by a physical gesture, a single-use
+  challenge and a BLAKE2b MAC (see command-protocol.md). Records are not
+  encrypted, so treat access to the USB port as physical access.
 - The Nano RP2040 Connect's Wi-Fi/BLE libraries are dependencies, not proof of
   secure transport support. The pinned ArduinoBLE dependency exposes pairing
   and encrypted-attribute APIs, but the current firmware adapter does not create
