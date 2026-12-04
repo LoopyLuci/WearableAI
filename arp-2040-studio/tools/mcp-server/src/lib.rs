@@ -44,7 +44,7 @@ pub struct JsonRpcResponse {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ToolResult {
     pub content: Vec<ContentItem>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "isError", skip_serializing_if = "Option::is_none")]
     pub is_error: Option<bool>,
 }
 
@@ -89,47 +89,44 @@ pub fn tool_result(content: Vec<ContentItem>, is_error: bool) -> Value {
 pub fn list_tools() -> Value {
     serde_json::json!({
         "tools": [
-            { "name": "device_list", "description": "List connected RP2040 devices.", "inputSchema": { "type": "object", "properties": {} } },
-            { "name": "device_flash", "description": "Flash a UF2/BIN to a device.", "inputSchema": { "type": "object", "properties": { "device": { "type": "string" }, "path": { "type": "string" } }, "required": ["device", "path"] } },
-            { "name": "telemetry_start", "description": "Start telemetry streaming from a device.", "inputSchema": { "type": "object", "properties": { "device": { "type": "string" } }, "required": ["device"] } },
-            { "name": "telemetry_stop", "description": "Stop telemetry streaming.", "inputSchema": { "type": "object", "properties": { "device": { "type": "string" } }, "required": ["device"] } },
+            { "name": "device_list", "description": "List supported RP2040 devices connected over USB.", "inputSchema": { "type": "object", "properties": {} } },
             { "name": "firmware_build", "description": "Build firmware with PlatformIO.", "inputSchema": { "type": "object", "properties": { "env": { "type": "string" } } } },
-            { "name": "gui_open_panel", "description": "Open a GUI panel.", "inputSchema": { "type": "object", "properties": { "panel": { "type": "string" } }, "required": ["panel"] } }
         ]
     })
 }
 
+fn supported_device_mode(vid: u16, pid: u16) -> Option<&'static str> {
+    match (vid, pid) {
+        (0x2341, 0x005e) | (0x2e8a, 0x0005) => Some("runtime"),
+        (0x2e8a, 0x000a) => Some("bootloader"),
+        _ => None,
+    }
+}
+
 pub fn handle_device_list() -> Value {
     let mut devices = Vec::new();
-    if let Ok(ports) = serialport::available_ports() {
-        for port in ports {
-            let port_name = port.port_name.clone();
-            let mode = if let serialport::SerialPortType::UsbPort(info) = &port.port_type {
-                if info.vid == 0x2E8A && info.pid == 0x000A {
-                    "bootloader"
-                } else if info.vid == 0x2E8A && info.pid == 0x0005 {
-                    "runtime"
-                } else {
-                    "unknown"
-                }
-            } else {
-                "unknown"
-            };
-            if mode != "unknown" {
+    let ports = match serialport::available_ports() {
+        Ok(ports) => ports,
+        Err(error) => {
+            return tool_result(
+                vec![ContentItem {
+                    kind: "text".into(),
+                    text: format!("Could not enumerate serial ports: {error}"),
+                }],
+                true,
+            );
+        }
+    };
+    for port in ports {
+        if let serialport::SerialPortType::UsbPort(info) = &port.port_type {
+            if let Some(mode) = supported_device_mode(info.vid, info.pid) {
                 devices.push(serde_json::json!({
-                    "id": port_name.clone(),
-                    "port": port_name,
+                    "id": port.port_name,
+                    "port": port.port_name,
                     "mode": mode
                 }));
             }
         }
-    }
-    if devices.is_empty() {
-        devices.push(serde_json::json!({
-            "id": "rp2040-1",
-            "port": "COM3",
-            "mode": "runtime"
-        }));
     }
     tool_result(
         vec![ContentItem {
@@ -138,25 +135,6 @@ pub fn handle_device_list() -> Value {
         }],
         false,
     )
-}
-
-pub fn handle_device_flash(params: Value) -> Value {
-    let device = params.get("device").and_then(|v| v.as_str()).unwrap_or("");
-    let path = params.get("path").and_then(|v| v.as_str()).unwrap_or("");
-    if device.is_empty() || path.is_empty() {
-        return tool_result(vec![ContentItem { kind: "text".into(), text: "Missing device or path".into() }], true);
-    }
-    tool_result(vec![ContentItem { kind: "text".into(), text: format!("Flashing {} to device {} (stubbed)", path, device) }], false)
-}
-
-pub fn handle_telemetry_start(params: Value) -> Value {
-    let device = params.get("device").and_then(|v| v.as_str()).unwrap_or("");
-    tool_result(vec![ContentItem { kind: "text".into(), text: format!("Telemetry stream started for {}", device) }], false)
-}
-
-pub fn handle_telemetry_stop(params: Value) -> Value {
-    let device = params.get("device").and_then(|v| v.as_str()).unwrap_or("");
-    tool_result(vec![ContentItem { kind: "text".into(), text: format!("Telemetry stream stopped for {}", device) }], false)
 }
 
 pub fn handle_firmware_build(params: Value) -> Value {
@@ -200,32 +178,23 @@ stdout:
     }
 }
 
-pub fn handle_gui_open_panel(params: Value) -> Value {
-    let panel = params.get("panel").and_then(|v| v.as_str()).unwrap_or("");
-    tool_result(vec![ContentItem { kind: "text".into(), text: format!("Opened panel: {}", panel) }], false)
-}
-
 pub fn handle_tool_call(params: Value) -> Value {
-    let calls = params.get("tool_calls").and_then(|v| v.as_array()).cloned().unwrap_or_default();
-    let mut results = Vec::new();
-    for call in calls {
-        let name = call.get("name").and_then(|v| v.as_str()).unwrap_or("");
-        let arguments = call.get("arguments").cloned().unwrap_or(Value::Null);
-        let result = match name {
-            "device_list" => handle_device_list(),
-            "device_flash" => handle_device_flash(arguments),
-            "telemetry_start" => handle_telemetry_start(arguments),
-            "telemetry_stop" => handle_telemetry_stop(arguments),
-            "firmware_build" => handle_firmware_build(arguments),
-            "gui_open_panel" => handle_gui_open_panel(arguments),
-            _ => tool_result(vec![ContentItem { kind: "text".into(), text: format!("Unknown tool: {}", name) }], true),
-        };
-        results.push(serde_json::json!({
-            "tool_call_id": call.get("id").cloned().unwrap_or(Value::Null),
-            "result": result
-        }));
+    let name = params.get("name").and_then(|v| v.as_str()).unwrap_or("");
+    let arguments = params
+        .get("arguments")
+        .cloned()
+        .unwrap_or_else(|| serde_json::json!({}));
+    match name {
+        "device_list" => handle_device_list(),
+        "firmware_build" => handle_firmware_build(arguments),
+        _ => tool_result(
+            vec![ContentItem {
+                kind: "text".into(),
+                text: format!("Unknown tool: {}", name),
+            }],
+            true,
+        ),
     }
-    serde_json::json!({ "tool_results": results })
 }
 
 pub fn process_line(line: &str) -> Option<Value> {
@@ -233,7 +202,12 @@ pub fn process_line(line: &str) -> Option<Value> {
         Ok(v) => v,
         Err(_) => return None,
     };
-    let id = req.id.unwrap_or(Value::Null);
+    if req.jsonrpc != "2.0" {
+        return req
+            .id
+            .map(|id| err_result(id, "Invalid JSON-RPC version; expected 2.0."));
+    }
+    let id = req.id?;
     let result = match req.method.as_str() {
         "initialize" => {
             let _params = req.params.unwrap_or(Value::Null);
@@ -245,7 +219,7 @@ pub fn process_line(line: &str) -> Option<Value> {
             ok_result(id, server)
         }
         "tools/list" => ok_result(id, list_tools()),
-        "tools/call" => handle_tool_call(req.params.unwrap_or(Value::Null)),
+        "tools/call" => ok_result(id, handle_tool_call(req.params.unwrap_or(Value::Null))),
         "shutdown" => ok_result(id, serde_json::json!({})),
         _ => err_result(id, &format!("unsupported method: {}", req.method)),
     };
@@ -300,7 +274,7 @@ pub fn handle_stream(stream: TcpStream) -> io::Result<()> {
             Ok(0) => break,
             Ok(_) => {
                 if let Some(response) = process_line(buffer.trim()) {
-                    let mut writer = reader.get_mut();
+                    let writer = reader.get_mut();
                     writer.write_all(response.to_string().as_bytes())?;
                     writer.write_all(b"\n")?;
                     writer.flush()?;
@@ -310,4 +284,19 @@ pub fn handle_stream(stream: TcpStream) -> io::Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::supported_device_mode;
+
+    #[test]
+    fn recognizes_nano_rp2040_connect_runtime_usb_id() {
+        assert_eq!(supported_device_mode(0x2341, 0x005e), Some("runtime"));
+    }
+
+    #[test]
+    fn unknown_usb_ids_are_not_reported_as_rp2040_devices() {
+        assert_eq!(supported_device_mode(0xffff, 0xffff), None);
+    }
 }

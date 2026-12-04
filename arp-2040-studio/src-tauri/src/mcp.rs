@@ -69,16 +69,24 @@ impl McpClient {
 
 #[tauri::command]
 pub fn mcp_call(client: State<'_, McpClient>, name: String, arguments: Value) -> Result<Value, String> {
-    let params = serde_json::json!({ "tool_calls": [ { "name": name, "arguments": arguments } ] });
+    let params = serde_json::json!({ "name": name, "arguments": arguments });
     let result = client.call("tools/call", params)?;
-    if let Some(tool_results) = result.get("tool_results").and_then(|v| v.as_array()) {
-        if let Some(first) = tool_results.first() {
-            if let Some(result_obj) = first.get("result").and_then(|v| v.as_object()) {
-                if let Some(content) = result_obj.get("content").and_then(|v| v.as_array()).and_then(|arr| arr.first()) {
-                    return Ok(content.clone());
-                }
-            }
-        }
+    if result.get("isError").and_then(Value::as_bool) == Some(true) {
+        let message = result
+            .get("content")
+            .and_then(Value::as_array)
+            .and_then(|items| items.first())
+            .and_then(|item| item.get("text"))
+            .and_then(Value::as_str)
+            .unwrap_or("MCP tool call failed.");
+        return Err(message.to_owned());
+    }
+    if let Some(content) = result
+        .get("content")
+        .and_then(Value::as_array)
+        .and_then(|items| items.first())
+    {
+        return Ok(content.clone());
     }
     Ok(result)
 }
