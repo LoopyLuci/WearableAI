@@ -16,7 +16,9 @@ from dataclasses import dataclass, asdict, field
 logger = logging.getLogger("tinyml")
 
 PROJECT_ROOT = Path(__file__).parent.parent.parent
-MODELS_DIR = PROJECT_ROOT / "arp-2040" / "models"
+# ARP2040_MODELS_DIR redirects generated/packaged models (tests use a temp dir so they
+# never overwrite the committed artifacts under arp-2040/models).
+MODELS_DIR = Path(os.environ.get("ARP2040_MODELS_DIR") or PROJECT_ROOT / "arp-2040" / "models")
 DEPLOYED_DIR = MODELS_DIR / "deployed"
 HOST_TOOLS = PROJECT_ROOT / "arduino-dashboard" / "host-tools"
 

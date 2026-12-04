@@ -221,3 +221,11 @@ async def test_serial_list_ports():
     from transport.serial_transport import SerialTransport
     ports = await SerialTransport.list_ports()
     assert isinstance(ports, list)
+
+def test_tinyml_artifacts_stay_out_of_the_repository():
+    """Generated test models must not overwrite committed artifacts in arp-2040/models."""
+    sys.path.insert(0, str(Path(__file__).parent.parent / "host-tools"))
+    from tinyml import pipeline
+    repo_models = (Path(__file__).parent.parent.parent / "arp-2040" / "models").resolve()
+    assert pipeline.models_dir.resolve() != repo_models
+    assert repo_models not in pipeline.models_dir.resolve().parents
