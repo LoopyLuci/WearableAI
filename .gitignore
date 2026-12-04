@@ -41,3 +41,4 @@ htmlcov/
 *.pb
 *.h5
 ProjectData.md
+arp-2040/tests/host/.deps/

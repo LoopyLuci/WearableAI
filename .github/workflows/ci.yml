@@ -92,6 +92,8 @@ jobs:
       - run: pip install -r host-tools/requirements.txt
       - run: pip install pytest pytest-asyncio
       - run: pytest tests/unit -q
+      - name: Command protocol host tests (g++)
+        run: python tests/host/run_host_tests.py
 
   test-arp2040-integration:
     runs-on: ubuntu-latest
