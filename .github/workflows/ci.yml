@@ -20,7 +20,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - run: pip install pytest pytest-asyncio fastapi uvicorn httpx pyserial
+      - run: pip install -r requirements.txt
       - run: pytest tests/ -q
 
   test-mcp-toolkit:
