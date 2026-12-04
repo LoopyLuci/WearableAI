@@ -1,3 +1,4 @@
+mod compute_fabric_jobs;
 mod device_commands;
 mod device_tools;
 mod integrations;
@@ -20,6 +21,7 @@ pub fn run() {
 
             app.manage(serial::SerialConnection::default());
             app.manage(device_commands::DeviceCommandState::default());
+            app.manage(compute_fabric_jobs::ComputeFabricConfirmations::default());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -37,6 +39,10 @@ pub fn run() {
             crate::device_tools::compile_firmware,
             crate::integrations::compute_fabric_status,
             crate::integrations::compute_fabric_operations,
+            crate::compute_fabric_jobs::compute_fabric_prepare_submit,
+            crate::compute_fabric_jobs::compute_fabric_prepare_cancel,
+            crate::compute_fabric_jobs::compute_fabric_confirm,
+            crate::compute_fabric_jobs::compute_fabric_discard,
             crate::integrations::transferd_status,
             crate::integrations::model_mistress_models,
             crate::integrations::model_mistress_load,

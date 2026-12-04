@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Host tests and simulator for the command channel: a portable C++ core compiled with g++, a Python reference/simulator, and shared cross-language vectors.
 - Studio: Devices-tab command panel (ping/info/status, pairing with comparison code, confirmed stream changes, unpair, forget, reset) backed by the native `device_*` commands.
 - Studio MCP server: read-only `device_query` tool (ping/info/status on a detected Nano RP2040 Connect).
+- Studio: ComputeFabric job submit and cancel. Jobs are typed single-task built-in `echo`/`sleep` jobs only (no `exec`/`wasm`), with bounded arguments. Each action is prepared natively and runs only after an explicit, single-use confirmation that expires after 2 minutes. Validated against the local `cfd` daemon (submit, then cancel of a running job).
 
 ### Changed
 - Firmware: replaced the minimal boot sketch with the read-only `arp2040-jsonl` v1 USB telemetry stream (hardware-verified on COM20); unimplemented audio/MLC/BLE paths now return NOT_READY instead of faking success; BLE advertising is disabled until pairing exists; wire header size corrected to 13 bytes.

@@ -1,5 +1,6 @@
 import { useEffect, useState, useRef, useCallback } from 'react';
 import { invoke as tauriInvoke, isTauri } from '@tauri-apps/api/core';
+import { ComputeFabricJobs } from './ComputeFabricJobs';
 import { DeviceCommands, type CommandRecordSink, type EventRecord, type RespRecord } from './DeviceCommands';
 
 type Tab = 'devices' | 'telemetry' | 'models' | 'build' | 'cli' | 'integrations' | 'protocols' | 'settings';
@@ -1535,10 +1536,18 @@ export default function App() {
                     </article>
                   </div>
                 )}
+                {computeFabricStatus && (
+                  <ComputeFabricJobs
+                    endpoint={computeFabricUrl.trim()}
+                    jobs={computeFabricStatus.jobs}
+                    enabled={tauriReady && !computeFabricLoading}
+                    onChanged={() => void refreshComputeFabricStatus()}
+                  />
+                )}
                 <p style={{ color: '#aab6c8', fontSize: 12, marginBottom: 0 }}>
-                  This view calls only the read-only status, resources, and job-list operations; it does not submit,
-                  cancel, or modify jobs or settings. Pairing, artifact workflows, and standalone Transferd control are
-                  not exposed. An optional <code>CF_TOKEN</code> is read only by the native backend and is never
+                  Status uses the read-only status, resources, and job-list operations. Job submit and cancel are typed,
+                  limited to built-in echo and sleep tasks, and run only after an explicit confirmation. Settings,
+                  pairing, artifact workflows, and standalone Transferd control are not exposed. An optional <code>CF_TOKEN</code> is read only by the native backend and is never
                   returned to the webview. Remote endpoints and redirects are refused.
                 </p>
               </section>

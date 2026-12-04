@@ -265,7 +265,7 @@ fn validate_loopback_url(value: &str) -> Result<(), String> {
     validate_local_http_url(value, "ModelMistress")
 }
 
-fn validate_local_http_url(value: &str, integration: &str) -> Result<(), String> {
+pub(crate) fn validate_local_http_url(value: &str, integration: &str) -> Result<(), String> {
     let url =
         Url::parse(value).map_err(|error| format!("{integration} URL is invalid: {error}"))?;
     let is_loopback = url.host_str().is_some_and(|host| {
@@ -1184,7 +1184,7 @@ fn resolve_transferd_control_path(value: &str) -> Result<PathBuf, String> {
     )
 }
 
-fn compute_fabric_client() -> Result<Client, String> {
+pub(crate) fn compute_fabric_client() -> Result<Client, String> {
     Client::builder()
         .connect_timeout(Duration::from_secs(3))
         .timeout(Duration::from_secs(5))
