@@ -40,3 +40,4 @@ htmlcov/
 *.onnx
 *.pb
 *.h5
+ProjectData.md
