@@ -21,7 +21,7 @@ help:
 build: firmware host-tools
 
 firmware:
-	@pio run -e nano_rp2040_connect -d firmware
+	@pio run -e nanorp2040connect -d firmware
 
 host-tools:
 	@pip install -r host-tools/requirements.txt
@@ -40,7 +40,7 @@ test-hardware:
 
 lint:
 	@echo "Running firmware lint..."
-	@pio run -e nano_rp2040_connect -d firmware -t compile_commands.json 2>/dev/null || true
+	@pio run -e nanorp2040connect -d firmware -t compile_commands.json 2>/dev/null || true
 	@echo "Running Python lint..."
 	@pylint host-tools/ tests/ --fail-under=8.0 || true
 	@echo "Lint complete"
@@ -53,7 +53,7 @@ emulator:
 	@python host-tools/device-emulator/device_emulator.py
 
 flash:
-	@pio run -e nano_rp2040_connect -d firmware -t upload
+	@pio run -e nanorp2040connect -d firmware -t upload
 
 clean:
 	@rm -rf firmware/.pio firmware/data host-tools/__pycache__ tests/__pycache__

@@ -116,7 +116,7 @@ arp-2040/
 **CMake top-level targets:**
 ```cmake
 add_custom_target(firmware ALL
-  COMMAND pio run -e nano_rp2040_connect
+  COMMAND pio run -e nanorp2040connect
   WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/firmware)
 
 add_custom_target(host-tools ALL
@@ -664,7 +664,7 @@ Target coverage metrics:
 
 ```bash
 # Firmware
-pio run -e nano_rp2040_connect -t compile_commands.json
+pio run -e nanorp2040connect -t compile_commands.json
 clang-tidy firmware/src/**/*.cpp --checks='*' --warning-as-errors='*'
 
 # Host tools
@@ -735,7 +735,7 @@ make -C firmware kernel-test
 make integration-test
 
 # Build and flash ONLY the HAL test suite
-pio run -e nano_rp2040_connect -t upload
+pio run -e nanorp2040connect -t upload
 ```
 
 ### Rule 5: Data formats are versioned and backwards-compatible

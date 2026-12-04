@@ -7,7 +7,7 @@ Built from scratch for the **Arduino Nano RP2040 Connect**:
 - NINA-W102 dual-core 240 MHz Xtensa LX6 (Wi-Fi 802.11b/g/n + Bluetooth 4.2+BLE)
 - LSM6DSOX 6-axis IMU with onboard Machine Learning Core
 - MP34DT06J omnidirectional MEMS microphone
-- ATECC608A hardware crypto co-processor
+- ATECC608A presence is unverified for the connected board; current firmware does not use a hardware-protected device identity
 - 16 MB QSPI flash, 264 KB SRAM, 520 KB NINA SRAM
 
 ## What this is
@@ -84,10 +84,10 @@ pip install -r host-tools/requirements.txt
 pytest tests/unit/ tests/integration/
 
 # Build firmware
-pio run -e nano_rp2040_connect -d firmware
+pio run -e nanorp2040connect -d firmware
 
 # Flash firmware
-pio run -e nano_rp2040_connect -d firmware -t upload
+pio run -e nanorp2040connect -d firmware -t upload
 ```
 
 ### Run emulator (no hardware)

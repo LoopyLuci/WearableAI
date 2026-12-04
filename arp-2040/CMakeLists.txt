@@ -10,7 +10,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 add_custom_target(firmware ALL
   COMMAND ${CMAKE_COMMAND} -E echo "Building firmware via PlatformIO..."
-  COMMAND pio run -e nano_rp2040_connect
+  COMMAND pio run -e nanorp2040connect
   WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/firmware
   USES_TERMINAL
 )
