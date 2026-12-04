@@ -173,12 +173,14 @@ async def test_generate_sketch_handler():
     from arduino_mcp_toolkit.tools.generator_tools import generate_sketch
     tmp_ino = os.path.join(tempfile.gettempdir(), "test_generated.ino")
     result = await generate_sketch({
-        "description": "Blink LED with BLE",
+        "description": "Blink LED at 20 °C with BLE",
         "features": ["ble"],
         "output_path": tmp_ino,
     })
     assert "Generated sketch" in result
     assert os.path.exists(tmp_ino)
+    with open(tmp_ino, encoding="utf-8") as generated_file:
+        assert "20 °C" in generated_file.read()
     if os.path.exists(tmp_ino):
         os.remove(tmp_ino)
 

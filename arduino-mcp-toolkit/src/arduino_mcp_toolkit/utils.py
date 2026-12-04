@@ -72,7 +72,7 @@ def generate_config(output_path: str = "arduino-mcp-config.yaml"):
         "max_serial_ports": 10,
         "log_level": "INFO",
     }
-    with open(output_path, "w") as f:
+    with open(output_path, "w", encoding="utf-8") as f:
         yaml.dump(defaults, f, default_flow_style=False)
     logger.info(f"Generated config at {output_path}")
     return output_path

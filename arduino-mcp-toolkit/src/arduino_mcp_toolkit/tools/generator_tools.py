@@ -36,7 +36,7 @@ async def generate_sketch(args: dict) -> str:
     code = generator.generate(description, features=features, include_tests=include_tests)
 
     os.makedirs(os.path.dirname(output_path) if os.path.dirname(output_path) else ".", exist_ok=True)
-    with open(output_path, "w") as f:
+    with open(output_path, "w", encoding="utf-8") as f:
         f.write(code)
 
     lines = [f"Generated sketch: {output_path}"]

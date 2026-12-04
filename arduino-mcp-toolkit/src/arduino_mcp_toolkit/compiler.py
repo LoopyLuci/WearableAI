@@ -192,7 +192,7 @@ class CompilerManager:
                 for line in content.split("\n"):
                     if line.startswith("[env:") and "native" not in line:
                         return line[5:].strip("]")
-        return "nano_rp2040_connect"
+        return "nanorp2040connect"
 
     def _parse_size_output(self, output: str) -> tuple[float, float]:
         flash_kb = 0.0

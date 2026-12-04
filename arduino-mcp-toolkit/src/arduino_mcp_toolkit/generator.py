@@ -196,7 +196,7 @@ class HALGenerator:
                 "",
                 f"#endif // {iface.upper()}_H",
             ]
-            with open(header_path, "w") as f:
+            with open(header_path, "w", encoding="utf-8") as f:
                 f.write("\n".join(header))
             files.append(f"{iface}.h")
 
@@ -209,7 +209,7 @@ class HALGenerator:
                 f"// TODO: Implement with board-specific drivers",
                 "",
             ]
-            with open(impl_path, "w") as f:
+            with open(impl_path, "w", encoding="utf-8") as f:
                 f.write("\n".join(impl))
             files.append(f"{iface}.cpp")
 
@@ -253,13 +253,13 @@ class ProjectGenerator:
             "  # Add your dependencies here",
             "",
         ])
-        with open(ini_path, "w") as f:
+        with open(ini_path, "w", encoding="utf-8") as f:
             f.write("\n".join(ini))
         files.append("platformio.ini")
 
         # src/main.cpp
         main_path = os.path.join(output_dir, "src", "main.cpp")
-        with open(main_path, "w") as f:
+        with open(main_path, "w", encoding="utf-8") as f:
             f.write("#include <Arduino.h>\n\nvoid setup() { Serial.begin(115200); }\nvoid loop() {}\n")
         files.append("src/main.cpp")
 
@@ -272,7 +272,7 @@ class ProjectGenerator:
             "set(CMAKE_CXX_STANDARD 17)",
             "",
         ]
-        with open(cmake_path, "w") as f:
+        with open(cmake_path, "w", encoding="utf-8") as f:
             f.write("\n".join(cmake))
         files.append("CMakeLists.txt")
 
