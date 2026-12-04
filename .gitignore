@@ -42,3 +42,4 @@ htmlcov/
 *.h5
 ProjectData.md
 arp-2040/tests/host/.deps/
+arp-2040-studio/tools/otg-reports/
