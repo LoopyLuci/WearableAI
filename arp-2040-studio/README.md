@@ -41,6 +41,10 @@ ACP prompts and A2A `SendMessage` end to end.
 
 The ComputeFabric screen can submit and cancel jobs. Submissions are typed, single-task jobs using the built-in `echo` or `sleep` operation only, with bounded text, duration, priority, timeout and attempts. Program (`exec`) and WebAssembly tasks are never sent. The native backend prepares each submit or cancel and returns a summary with the exact request. The action is sent only when you confirm it, using a single-use confirmation id that expires after two minutes and is bound to the endpoint and request. `CF_TOKEN` is used when set, and the endpoint must be loopback or local.
 
+## TransferDaemon
+
+The Integrations screen's TransferDaemon panel talks to the daemon's local control hub (`127.0.0.1:50060`). It finds the hub through `control.json` in the TransferDaemon data folder, or through `TRANSFERD_CONTROL_URL` and `TRANSFERD_CONTROL_TOKEN`, and refuses non-loopback hubs. The panel shows this identity's public key, contacts and transfers. It can add a contact by public key and show safety numbers, create or accept `tdov2:` overlay invites, remove contacts, and send or cancel files. Each change runs only after you confirm it. See `../docs/TRANSFERD_INTEGRATION.md` for what is not covered yet.
+
 ## Device commands
 
 When connected firmware advertises `"commands":1` (firmware 0.2.0 and later), the **Devices** tab shows a command panel. Ping, Device info and Device status are read-only. Pairing exchanges X25519 keys over USB. Studio checks the device's 6-digit comparison code, and the board must be held face down for 1.5 s to confirm. Once paired, stream changes and unpairing are authenticated with a single-use challenge and a MAC. Every state-changing action asks for confirmation first. The host identity and pairing keys are stored in the app data folder as `device-host-identity.json` and `device-pairings.json` (not yet protected by OS key storage). The specification is in `../arp-2040/docs/docs/command-protocol.md`.

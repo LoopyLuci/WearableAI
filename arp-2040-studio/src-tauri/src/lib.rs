@@ -4,6 +4,7 @@ mod device_tools;
 mod integrations;
 mod protocol;
 mod serial;
+mod transferdaemon;
 
 use tauri::Manager;
 
@@ -22,6 +23,7 @@ pub fn run() {
             app.manage(serial::SerialConnection::default());
             app.manage(device_commands::DeviceCommandState::default());
             app.manage(compute_fabric_jobs::ComputeFabricConfirmations::default());
+            app.manage(transferdaemon::TransferConfirmations::default());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -44,6 +46,11 @@ pub fn run() {
             crate::compute_fabric_jobs::compute_fabric_confirm,
             crate::compute_fabric_jobs::compute_fabric_discard,
             crate::integrations::transferd_status,
+            crate::transferdaemon::transferdaemon_overview,
+            crate::transferdaemon::transferdaemon_safety_number,
+            crate::transferdaemon::transferdaemon_prepare,
+            crate::transferdaemon::transferdaemon_confirm,
+            crate::transferdaemon::transferdaemon_discard,
             crate::integrations::model_mistress_models,
             crate::integrations::model_mistress_load,
             crate::integrations::model_mistress_unload,

@@ -1,6 +1,7 @@
 import { useEffect, useState, useRef, useCallback } from 'react';
 import { invoke as tauriInvoke, isTauri } from '@tauri-apps/api/core';
 import { ComputeFabricJobs } from './ComputeFabricJobs';
+import { TransferDaemonPanel } from './TransferDaemonPanel';
 import { DeviceCommands, type CommandRecordSink, type EventRecord, type RespRecord } from './DeviceCommands';
 
 type Tab = 'devices' | 'telemetry' | 'models' | 'build' | 'cli' | 'integrations' | 'protocols' | 'settings';
@@ -1709,6 +1710,7 @@ export default function App() {
                   </div>
                 )}
               </section>
+              <TransferDaemonPanel enabled={tauriReady} />
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: 12, maxWidth: 900, marginTop: 12 }}>
                 <article style={{ background: '#111827', border: '1px solid #263244', borderRadius: 8, padding: 12 }}>
                   <h4 style={{ marginTop: 0 }}>ModelMistress</h4>
