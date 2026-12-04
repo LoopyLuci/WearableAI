@@ -24,6 +24,7 @@ static constexpr uint8_t REG_OUTX_L_G = 0x22;  // Gyro output low byte
 static constexpr uint8_t REG_OUTX_L_XL = 0x28; // Accel output low byte
 
 static constexpr uint8_t EXPECTED_WHO_AMI = 0x6C;
+static constexpr float GYRO_DPS_PER_LSB = 0.07f;
 
 bool RP2040Sensor::write_reg(uint8_t reg, uint8_t value) {
   Wire.beginTransmission(LSM6DSOX_ADDR);
@@ -50,7 +51,7 @@ bool RP2040Sensor::read_regs(uint8_t start_reg, uint8_t* buffer, size_t len) {
 
 ErrorCode RP2040Sensor::configure(const SensorConfig& config) {
   (void)config;
-  return ErrorCode::OK;
+  return ErrorCode::NOT_READY;
 }
 
 SensorType RP2040Sensor::type() const noexcept {
@@ -67,7 +68,7 @@ ErrorCode RP2040Sensor::read(void* out_buffer, size_t max_samples, size_t* out_s
   if (out_samples) {
     *out_samples = 0;
   }
-  return ErrorCode::OK;
+  return ErrorCode::NOT_READY;
 }
 
 ErrorCode RP2040Sensor::init() {
@@ -86,16 +87,14 @@ ErrorCode RP2040Sensor::init() {
     return ErrorCode::NOT_READY;
   }
 
-  // Configure accelerometer: 104 Hz, ±4g
-  // CTRL1_XL = 0x60: ODR_XL=104 Hz, FS_XL=±4g
-  if (!write_reg(REG_CTRL1_XL, 0x60)) {
+  // Match Arduino's LSM6DSOX configuration: 104 Hz and ±4g.
+  if (!write_reg(REG_CTRL1_XL, 0x4A)) {
     _imu_present = false;
     return ErrorCode::NOT_READY;
   }
 
-  // Configure gyroscope: 104 Hz, 500 dps
-  // CTRL2_G = 0x60: ODR_G=104 Hz, FS_G=500 dps
-  if (!write_reg(REG_CTRL2_G, 0x60)) {
+  // 104 Hz and ±2000 dps; readIMU scales raw values for this range.
+  if (!write_reg(REG_CTRL2_G, 0x4C)) {
     _imu_present = false;
     return ErrorCode::NOT_READY;
   }
@@ -108,7 +107,6 @@ ErrorCode RP2040Sensor::init() {
   }
 
   _imu_present = true;
-  _mic_present = true;  // MP34DT06J always present on this board
   return ErrorCode::OK;
 }
 
@@ -125,13 +123,13 @@ ErrorCode RP2040Sensor::readIMU(float* ax, float* ay, float* az,
     return ErrorCode::TIMEOUT;
   }
 
-  // Convert gyroscope data: 16-bit signed, 500 dps = 16.4 LSB/dps
+  // Convert gyroscope data: LSM6DSOX ±2000 dps range is 70 mdps/LSB.
   int16_t gx_raw = (int16_t)(buf[1] << 8 | buf[0]);
   int16_t gy_raw = (int16_t)(buf[3] << 8 | buf[2]);
   int16_t gz_raw = (int16_t)(buf[5] << 8 | buf[4]);
-  *gx = gx_raw / 16.4f;
-  *gy = gy_raw / 16.4f;
-  *gz = gz_raw / 16.4f;
+  *gx = gx_raw * GYRO_DPS_PER_LSB;
+  *gy = gy_raw * GYRO_DPS_PER_LSB;
+  *gz = gz_raw * GYRO_DPS_PER_LSB;
 
   // Convert accelerometer data: 16-bit signed, ±4g = 8192 LSB/g
   int16_t ax_raw = (int16_t)(buf[7] << 8 | buf[6]);
@@ -145,41 +143,31 @@ ErrorCode RP2040Sensor::readIMU(float* ax, float* ay, float* az,
 }
 
 ErrorCode RP2040Sensor::readAudio(int16_t* buffer, size_t samples) {
-  if (!_mic_present) {
-    return ErrorCode::NOT_READY;
-  }
-  // Placeholder: real implementation would use PDM + PIO state machine
-  // For now, return silence
-  memset(buffer, 0, samples * sizeof(int16_t));
-  return ErrorCode::OK;
+  (void)buffer;
+  (void)samples;
+  return ErrorCode::NOT_READY;
 }
 
 ErrorCode RP2040Sensor::configureMLC(const uint8_t* fsms, size_t len) {
-  if (!_imu_present) {
-    return ErrorCode::NOT_READY;
-  }
-  // Placeholder: write FSM config to LSM6DSOX MLC registers
-  // Real implementation would program the 8-state MLC
-  return ErrorCode::OK;
+  (void)fsms;
+  (void)len;
+  return ErrorCode::NOT_READY;
 }
 
 ErrorCode RP2040Sensor::readMLC(uint8_t* gesture, size_t len) {
-  if (!_imu_present) {
-    return ErrorCode::NOT_READY;
-  }
-  // Placeholder: read MLC interrupt source register
-  *gesture = 0;
-  return ErrorCode::OK;
+  (void)gesture;
+  (void)len;
+  return ErrorCode::NOT_READY;
 }
 
 SensorCapabilities RP2040Sensor::capabilities() const {
   SensorCapabilities caps;
   caps.has_imu = _imu_present;
   caps.has_mic = _mic_present;
-  caps.has_mlc = _imu_present;
-  caps.imu_rate_hz = 104;
-  caps.mic_rate_hz = 16000;
-  caps.mlc_states = 8;
+  caps.has_mlc = false;
+  caps.imu_rate_hz = _imu_present ? 104 : 0;
+  caps.mic_rate_hz = 0;
+  caps.mlc_states = 0;
   return caps;
 }
 

@@ -3,8 +3,8 @@
  * @brief Wire protocol types — frozen contract
  *
  * Device ↔ Mobile/Desktop communication protocol.
- * All messages are little-endian, 32-bit length-prefixed over TCP,
- * or chunked via BLE ATT MTU.
+ * TCP adds a 32-bit body-length prefix; BLE fragments the serialized header
+ * and payload into ATT packets. Fields are encoded explicitly as little-endian.
  */
 
 #ifndef TRANSPORT_PROTOCOLTYPES_H
@@ -58,7 +58,8 @@ struct MessageHeader {
   uint32_t  message_id;   // Monotonic, for dedup
 };
 
-static constexpr size_t MESSAGE_HEADER_SIZE = 12;
+// Wire size is the sum of fields; never serialize MessageHeader by copying its ABI layout.
+static constexpr size_t MESSAGE_HEADER_SIZE = 13;
 static constexpr size_t MAX_PAYLOAD_SIZE   = 512;
 
 // ──────────────────────────────────────────────────────────────────────────────

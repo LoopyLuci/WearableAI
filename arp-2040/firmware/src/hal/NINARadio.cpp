@@ -18,6 +18,8 @@ namespace arp::hal {
 static constexpr uint32_t NINA_BAUD = 115200;
 static constexpr uint32_t NINA_AT_TIMEOUT_MS = 2000;
 
+NINARadio::NINARadio() : _state{} {}
+
 ErrorCode NINARadio::init() {
   // Initialize WiFiNINA firmware
   if (WiFi.status() == WL_NO_MODULE) {
@@ -141,22 +143,13 @@ uint32_t NINARadio::wifi_ip() const {
 }
 
 ErrorCode NINARadio::ble_start_advertising(const char* name, uint16_t service_uuid) {
-  if (!BLE.begin()) {
-    _state.ble_state_val = ConnectionState::DISCONNECTED;
-    return ErrorCode::NOT_READY;
-  }
-  BLE.setLocalName(name);
-  char uuid_str[5];
-  snprintf(uuid_str, sizeof(uuid_str), "%04X", service_uuid);
-  BLE.setAdvertisedServiceUuid(uuid_str);
-  BLE.advertise();
-  _state.ble_advertising = true;
-  _state.ble_state_val = ConnectionState::CONNECTED;
-  return ErrorCode::OK;
+  // Do not advertise until a GATT service enforces pairing and authorization.
+  _state.ble_advertising = false;
+  _state.ble_state_val = ConnectionState::DISCONNECTED;
+  return ErrorCode::NOT_READY;
 }
 
 ErrorCode NINARadio::ble_stop_advertising() {
-  BLE.stopAdvertise();
   _state.ble_advertising = false;
   _state.ble_state_val = ConnectionState::DISCONNECTED;
   return ErrorCode::OK;
@@ -167,15 +160,13 @@ ConnectionState NINARadio::ble_state() const {
 }
 
 size_t NINARadio::ble_connected_peers() const {
-  // WiFiNINA doesn't expose BLE peer count directly
-  return BLE.connected() ? 1 : 0;
+  return 0;
 }
 
 ErrorCode NINARadio::ble_get_peers(BLEPeer* out_peers, size_t max_peers,
                                     size_t* out_count) {
-  // WiFiNINA doesn't expose BLE peer list
   if (out_count) *out_count = 0;
-  return ErrorCode::OK;
+  return ErrorCode::NOT_READY;
 }
 
 ErrorCode NINARadio::tcp_server_start(uint16_t port, uint8_t max_connections) {
