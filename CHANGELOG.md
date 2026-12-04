@@ -18,12 +18,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Studio: TransferDaemon panel (Integrations) using the daemon's local control hub. It shows identity, contacts and transfers; supports contact pairing by public key with safety numbers, `tdov2:` overlay invites (create and accept), contact removal, and file send and cancel. Every change needs a single-use confirmation, and the hub token stays native. Gaps are recorded in `docs/TRANSFERD_INTEGRATION.md`.
 
 ### Changed
+- CI: explicit command-protocol host test step (g++). `actions/checkout@v5`, `actions/setup-python@v6` and `actions/setup-node@v5` replace the deprecated Node 20 majors.
 - Firmware: replaced the minimal boot sketch with the read-only `arp2040-jsonl` v1 USB telemetry stream (hardware-verified on COM20); unimplemented audio/MLC/BLE paths now return NOT_READY instead of faking success; BLE advertising is disabled until pairing exists; wire header size corrected to 13 bytes.
 - Dashboard: binds to 127.0.0.1 by default, removed wildcard CORS, allows only loopback Host headers, and rejects cross-origin state-changing HTTP and WebSocket requests.
 - Build files and docs use the `nanorp2040connect` PlatformIO environment.
 - CI: added Windows toolkit tests, Studio build and Rust tests, and a firmware compile job; the workflow token is read-only; dashboard dependencies come from `arduino-dashboard/requirements.txt` (with `opentelemetry-api<1.46` for a FastAPI incompatibility); removed the root Dependabot pip entry; untracked committed `.pyc` files.
 
 ### Fixed
+- Firmware: removed the `arduino-pico` repository from `lib_deps`. A clean install resolved it to an incompatible Keyboard library and broke the CI firmware build.
 - Dashboard tests no longer rewrite the committed TinyML model binaries; `ARP2040_MODELS_DIR` redirects artifacts to a temporary folder.
 - MCP toolkit: default PlatformIO environment detection and UTF-8 output for generated files.
 - Studio: ModelMistress metadata requests (catalog, protocol status, plan, unload) are now bounded at 20 s instead of inheriting the 120 s inference timeout, and a timeout gives a clear message. Load and inference are bounded at 300 s for slower hosts.

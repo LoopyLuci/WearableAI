@@ -1,12 +1,82 @@
 # WearableAI Implementation Handoff
 
-**Last updated:** 2026-12-04, about 1:30 PM ET (America/New_York)
+**Last updated:** 2026-12-04, about 4:10 PM ET (America/New_York)
 
 ## Status
 
-The ModelMistress Models screen in ARP-2040 Studio is now **validated end to end in the native app**. The remaining acceptance work below is unchanged and still open. Nothing here means the broader WearableAI request is finished. The audit roadmap (`docs/PROJECT_AUDIT_AND_ROADMAP.md`) remains the acceptance register.
+The requested backlog (items 0-7) was worked through in order, in small slices. Each slice was tested, committed, and pushed to `origin/main` with a normal push. What remains is mostly **user steps**: flashing and validating on hardware, running the Kindle OTG test, running TransferDaemon live, and deciding on a production board. `docs/PROJECT_AUDIT_AND_ROADMAP.md` remains the acceptance register, and `docs/PARITY_AND_PRODUCTION_READINESS.md` holds the current parity matrix and readiness plan.
 
-## Completed in this slice: Models screen validation and fixes
+## Outcome by item
+
+| # | Item | Outcome |
+|---|---|---|
+| 0a | Branch protection | Classic protection on `main`: 4 required contexts (test-dashboard, test-mcp-toolkit, test-arp2040-unit, test-arp2040-integration), strict, 1 approving review, admins not enforced. All 4 jobs still exist, so **nothing was changed**. Making build-studio, build-firmware or test-mcp-toolkit-windows required is the owner's choice. |
+| 0b | Model binaries rewritten | **Fixed** (`f275453`). The dashboard TinyML tests wrote to `arp-2040/models`. `ARP2040_MODELS_DIR` plus `arduino-dashboard/tests/conftest.py` now redirect them to a temp dir, and a regression test guards this. The committed binaries were restored. |
+| 1 | Device command channel | **Implemented and host-tested, not flashed.** Spec: `arp-2040/docs/docs/command-protocol.md`. Decisions: ADR `docs/adr/0001`. Firmware 0.2.0, Studio Devices panel, MCP `device_query` (read-only), Python simulator, and shared vectors checked in C++, Python and Rust. |
+| 2 | ComputeFabric | **Implemented.** Typed echo/sleep single-task submit, plus cancel. Both prepare natively and need a single-use, 2-minute confirmation. Validated against the local `cfd` on `127.0.0.1:7878` (submit, then cancel of a running job `job-a242d011839bd6e9ab0c1c1cab`). |
+| 3 | Transferd | **Implemented against TransferDaemon's control hub, with mock-hub tests.** Contacts and safety numbers, `tdov2:` invites, removal, and send/cancel. Not run live: the daemon was not running (stale `control.json`). Transferd's GUI-node control remains a documented gap. See `docs/TRANSFERD_INTEGRATION.md`. |
+| 4 | Secure pairing defaults | ADR `docs/adr/0002` sets **user-changeable defaults**: per-device X25519 keys, physical-gesture out-of-band confirmation plus a verified 6-digit code, up to 4 RAM-only pairings, unpair, gesture-gated reset that rotates identity, and **radios off**. |
+| 5 | Kindle OTG | Kindle on ADB (KFTRWI, API 28, USB host = true, dual-role port). Nothing is on OTG, and MobileAgents is not installed. **Prepared** `docs/KINDLE_OTG_TEST.md` and `arp-2040-studio/tools/kindle-otg-check.ps1` (read-only preflight/collect). |
+| 6-7 | Parity and production | `docs/PARITY_AND_PRODUCTION_READINESS.md`. Clear wins shipped: a firmware `lib_deps` fix (clean CI builds were broken by a bogus arduino-pico entry), an explicit host C++ test step in CI, and CI actions on Node 24 majors. The EOL board decision is open. |
+
+## Flashing decision
+
+COM20 (Nano RP2040 Connect) is attached, but this handoff and the roadmap never declared flashing safe and reversible ("flash only through an explicit, verified workflow"), so **0.2.0 was not flashed**. Flashing is low-risk: the RP2040 ROM bootloader (double-tap reset / BOOTSEL) always allows re-flashing, and the previous build is saved at `C:\Users\limpi\wai-shots\firmware-before-commands.bin`. Firmware 0.2.0 writes no flash. The validation steps are in `command-protocol.md` under "Hardware validation".
+
+## Tests at handoff
+
+- `arp-2040`: pytest unit and integration **29 passed**. The host C++ command tests passed (`python tests/host/run_host_tests.py`).
+- Firmware `pio run -e nanorp2040connect`: success, including a clean libdeps install.
+- Studio `cargo test` (src-tauri): **50 passed**. `npm run build`: passed. `tools/mcp-server` `cargo test`: 4 + 5 passed.
+- Dashboard: 19 passed (at `f275453`).
+- CI: see "Commits, push and CI".
+
+## Commits, push and CI
+
+This session's commits, all pushed:
+- `f275453`: dashboard model-artifact fix.
+- `74f44c3`: firmware command channel.
+- `7363932`: Studio device panel.
+- `1ee5783`: MCP `device_query`.
+- `08646d0`: protocol docs and ADRs.
+- `a310df0`: ComputeFabric submit/cancel.
+- `790e718`: firmware `lib_deps` fix.
+- `82fe7e3`: TransferDaemon.
+- `e6dd95c`: Kindle OTG prep.
+- `09e50c1`: CI actions bump.
+- This handoff.
+
+The CI run for `08646d0` failed only in build-firmware: a clean install of the arduino-pico `lib_dep` resolved to its Keyboard library. `790e718` fixed it, and its run is green on all 7 jobs: https://github.com/LoopyLuci/WearableAI/actions/runs/47423089751. Check later runs with `gh run list`.
+
+## Runtime state at handoff
+
+- The Studio debug `app.exe` started at 1:07 PM ET is **still running an old backend**. The Vite dev server (`127.0.0.1:5173`) hot-reloads the new panels, but their native commands (`device_*`, `compute_fabric_prepare_*`, `transferdaemon_*`) exist only after rebuilding and restarting. `cargo build` cannot replace `app.exe` while it runs.
+- ModelMistress hub `127.0.0.1:7871`: no models loaded. ComputeFabric `cfd` on `127.0.0.1:7878` (loopback admin, no token). TransferDaemon is not running.
+- Scratch (commit messages, edit scripts, CONTROL.md copy): `C:\Users\limpi\wai-shots\`.
+
+## Worktree caution
+
+`X:\Projects\MobileAgents`, `X:\Projects\Transferd` (including the uncommitted Studio status bridge) and `X:\Projects\ComputeFabric` contain unrelated dirty changes. Preserve them; nothing was written there in this session. `X:\Projects\TransferDaemon` refuses git commands ("dubious ownership"). The global `safe.directory` was not changed.
+
+## Needs the user
+
+1. **Flash firmware 0.2.0 and validate it** (or say so, and an agent can flash it): `command-protocol.md` "Hardware validation". This includes checking the face-down gesture thresholds and `rng: ok` on the real board.
+2. **Kindle OTG:** install MobileAgents on the Kindle, get a USB-C OTG adapter, and follow `docs/KINDLE_OTG_TEST.md`.
+3. **TransferDaemon live run:** start the daemon, then use Studio → Integrations → TransferDaemon (pairing between two machines).
+4. **Decisions:**
+   - The production board (EOL risk; candidates are in the parity doc).
+   - Whether to accept or adjust the ADR 0002 defaults.
+   - Whether to add the newer CI jobs as required checks.
+   - Whether to extend the Transferd GUI bridge (another repo).
+
+## Next engineering steps
+
+- Studio key storage with DPAPI/Keychain. Then device flash persistence for pairings, after hardware validation.
+- Read-only command channel in MobileAgents, using the shared vectors.
+- TransferDaemon pause/resume and polling. A Transferd bridge with authenticated invite and send endpoints.
+- Soak test (1 h, 20/50 Hz) with the command channel active.
+
+### Earlier slice: Models screen validation and fixes
 
 **Root cause of the "Refreshing model catalog…" spinner:** it was not a hang. The hub's authenticated `GET /v1/models` takes about 2.3-4 s on this host (21 entries, about 19 KB), and the paused session saw it mid-request. Investigating it turned up real defects, which are now fixed:
 
@@ -29,42 +99,4 @@ The ModelMistress Models screen in ARP-2040 Studio is now **validated end to end
 
 **Known performance cost:** every load, unload, or inference action re-fetches the full catalog as a safety gate, which adds about 2-4 s per action on this host and would add more on weaker hosts. The best fix is a cheap single-model state query on the ModelMistress side. Do not remove the gate.
 
-## Runtime state at handoff
 
-- The ARP-2040 Studio debug app (`src-tauri\target\debug\app.exe`) is running **without** remote debugging, on the Vite dev URL. The Vite dev server is still listening on `127.0.0.1:5173` (node process started 12:51 PM ET). Re-discover processes and ports before starting another server.
-- ModelMistress hub: `http://127.0.0.1:7871`. **No models are loaded.** The validation unloaded Bonsai-1.7B-Q2_K, and the hub had already idle-unloaded the model from the earlier session.
-- To repeat in-app automation: launch `app.exe` with `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9333` (loopback only), then drive the page with CDP. Relaunch without the variable afterwards.
-- The user-shared browser page at `http://127.0.0.1:4173/` is separate from Studio.
-
-## Commits, push and CI
-
-Everything below is pushed to `origin/main`. The latest CI run is **green on all 7 jobs**: https://github.com/LoopyLuci/WearableAI/actions/runs/47396993385 (commit `65cf831`). The user approved the push. `main` has a ruleset requiring pull requests and 4 required status checks; the owner's push bypassed it (GitHub printed "Bypassed rule violations"). The ruleset's required check names have not been checked against the new job names (`build-studio`, `build-firmware`, `test-mcp-toolkit-windows` are new). Confirm them in the repository settings before relying on PR gating.
-
-Commits this session, oldest first: Studio slice (`8e30c85`), docs (`c4912fd`), MCP toolkit env/UTF-8 fix, dashboard loopback hardening, firmware USB JSONL telemetry and fail-closed stubs, `nanorp2040connect` env rename across build files and docs, ignore `ProjectData.md` and untrack the nine `.pyc` files, CI jobs, then three CI fixes (below).
-
-CI fixes: (1) the dashboard job lacked `python-multipart`; added `arduino-dashboard/requirements.txt` and installed from it. (2) FastAPI 0.165.1 breaks with `opentelemetry-api` 1.46.0 (`TypeError` in `get_logger()` on every request), so the requirements bound `opentelemetry-api<1.46`; remove that bound when upstream is compatible. Reproduced and verified in a clean venv. (3) The Dependabot pip entry for the repo root was removed because there is no root manifest.
-
-The firmware CI job compiles `nanorp2040connect` with PlatformIO only; there is no upload or hardware step. The Python and Studio jobs have no hardware dependency. Hardware tests stay local.
-
-## Worktree caution
-
-Still **uncommitted on purpose**: `arp-2040/models/kws_cnn_v1.tflite` and `arp-2040/models/deployed/kws_cnn_v1_deployed.armodel`. They are same-size binaries whose bytes differ from HEAD in a few dozen places and are rewritten by something on this machine (modified times changed while Python tests ran, though the Python tests themselves do not write them; the writer is not identified). They look like regenerated placeholder models, not an intentional change. Do not commit or revert them until the writer is known.
-
-The related `X:\Projects\MobileAgents`, `X:\Projects\Transferd`, and `X:\Projects\ComputeFabric` worktrees also contain unrelated dirty changes. Preserve them.
-
-## Remaining requested acceptance work (priority order)
-
-1. **CI follow-ups.** CI is green. Still absent: Android (MobileAgents) gates, packaging, lint/type checks, and C++ static analysis. Check that the branch ruleset's required checks match the current job names. Node 20 action deprecation warnings appear (checkout@v4, setup-python@v5); bump the actions when convenient.
-2. **Arduino-side MCP is not implemented.** The existing MCP is host-side. Design a bounded, versioned device command protocol that does not corrupt or ambiguously share the USB JSONL telemetry stream, then review and test it before any flashing.
-3. **ComputeFabric remains status/catalog-only in Studio.** Build typed, bounded workflows (job submit/cancel first) with explicit authorization and confirmation. Do not call the operation catalog generically.
-4. **Transferd remains status-only in Studio.** Invites, peer pairing, transfers, and settings are not integrated.
-5. **Secure radio pairing is not implemented.** BLE and Wi-Fi stay fail-closed. Decisions needed: authenticated identity, encrypted bond persistence, provisioning, revocation, recovery, NINA firmware behavior, and UX. WiFiNINA exposes no TLS server.
-6. **Kindle OTG is not hardware-verified.** This needs an OTG adapter/hub and a physical cable test (the Kindle KFTRWI is on ADB; the Arduino is on COM20).
-7. **Desktop/Android/web parity is incomplete.** Browser preview is UI-only. Android radio clients are unimplemented.
-8. **Production readiness.** The Nano RP2040 Connect is End of Life. Lifecycle, production target, on-device runtime, secure updates, storage, release CI, and soak/recovery criteria are still open.
-
-## Needs the user
-
-- Decide what to do with the two regenerated model binaries (see Worktree caution) and whether to find what rewrites them.
-- Confirm the GitHub ruleset required-check names.
-- Hardware: an OTG adapter/hub for the Kindle test. Decisions on the radio pairing model.
