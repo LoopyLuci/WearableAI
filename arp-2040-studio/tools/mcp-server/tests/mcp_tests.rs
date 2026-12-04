@@ -22,7 +22,8 @@ fn list_tools_contains_only_implemented_device_tools() {
     let names: Vec<&str> = tools.iter().filter_map(|t| t.get("name").and_then(|n| n.as_str())).collect();
     assert!(names.contains(&"device_list"));
     assert!(names.contains(&"firmware_build"));
-    assert_eq!(names.len(), 2);
+    assert!(names.contains(&"device_query"));
+    assert_eq!(names.len(), 3);
 }
 
 #[test]
