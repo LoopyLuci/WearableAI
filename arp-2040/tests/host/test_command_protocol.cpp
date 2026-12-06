@@ -39,6 +39,13 @@ struct FakePlatform : Platform {
     for (size_t i = 0; i < len; ++i) out[i] = counter++;
   }
   void write_line(const char* line, size_t len) override { lines.emplace_back(line, len); }
+  int saves = 0;
+  ConfirmMode saved = ConfirmMode::Host;
+  bool save_confirm_mode(ConfirmMode mode) override {
+    ++saves;
+    saved = mode;
+    return true;
+  }
 };
 
 static std::vector<uint8_t> hex_bytes(const std::string& hex) {
@@ -47,10 +54,11 @@ static std::vector<uint8_t> hex_bytes(const std::string& hex) {
   return out;
 }
 
-static JsonDocument send(CommandProcessor& processor, FakePlatform& platform, const std::string& line) {
+static JsonDocument send(CommandProcessor& processor, FakePlatform& platform, const std::string& line,
+                         Transport transport = Transport::Usb) {
   const size_t before = platform.lines.size();
   const std::string framed = line + "\r\n";
-  processor.push_bytes(reinterpret_cast<const uint8_t*>(framed.data()), framed.size());
+  processor.push_bytes(reinterpret_cast<const uint8_t*>(framed.data()), framed.size(), transport);
   JsonDocument doc;
   CHECK(platform.lines.size() > before);
   if (platform.lines.size() > before) deserializeJson(doc, platform.lines.back());
@@ -122,6 +130,9 @@ int main(int argc, char** argv) {
   CHECK(r["type"] == "resp" && r["id"] == 1 && r["ok"] == true && r["result"]["uptime_ms"] == 1000);
   r = send(processor, platform, R"({"v":1,"id":2,"op":"info"})");
   CHECK(r["ok"] == true && r["result"]["commands"] == 1 && r["result"]["radios"] == "disabled");
+  CHECK(r["result"]["confirm_mode"] == "host" && r["result"]["pairing_transport"] == "usb");
+  CHECK(r["result"]["firmware"] == "0.3.0" && r["result"]["ops"].size() == 12);
+  CHECK(platform.lines.back().size() < MAX_RESPONSE_LINE);
   CHECK(r["result"]["device_pub"].as<std::string>() == vectors["device_pub"].as<std::string>());
   r = send(processor, platform, "not json");
   CHECK(r["ok"] == false && r["error"] == "bad_frame" && r["id"] == 0);
@@ -141,19 +152,33 @@ int main(int argc, char** argv) {
                                        vectors["nonce"].as<std::string>()));
   CHECK(r["error"] == "not_paired" && r["code"] == -1);
 
-  // Pairing: begin, confirmation required, physical gesture, confirm.
-  r = send(processor, platform, std::string(R"({"v":1,"id":10,"op":"pair_begin","args":{"host_pub":")") + host_hex + "\"}}");
-  CHECK(r["ok"] == true && r["result"]["code"] == vectors["code"]);
-  const std::string pair_nonce = r["result"]["pair_nonce"].as<std::string>();
+  const std::string begin_line =
+      std::string(R"({"v":1,"id":10,"op":"pair_begin","args":{"host_pub":")") + host_hex + "\"}}";
+
+  // Pairing is USB-only: the same request over a radio transport is refused.
+  r = send(processor, platform, begin_line, Transport::Radio);
+  CHECK(r["error"] == "usb_required" && r["code"] == -9 && !processor.pairing_pending());
+  r = send(processor, platform, R"({"v":1,"id":9,"op":"ping"})", Transport::Radio);
+  CHECK(r["ok"] == true);  // read-only ops are not transport-restricted
+  // A partial line is never completed by bytes from another transport.
+  processor.push_bytes(reinterpret_cast<const uint8_t*>("{\"v\":1,"), 7, Transport::Radio);
+  r = send(processor, platform, R"({"v":1,"id":8,"op":"ping"})");
+  CHECK(r["ok"] == true && r["id"] == 8);
+
+  // Default host mode: begin reports confirm "host"; a USB session change cancels the request.
+  processor.on_host_session(true);
+  r = send(processor, platform, begin_line);
+  CHECK(r["ok"] == true && r["result"]["code"] == vectors["code"] && r["result"]["confirm"] == "host");
+  std::string pair_nonce = r["result"]["pair_nonce"].as<std::string>();
+  processor.on_host_session(false);
+  CHECK(platform.lines.back() == R"({"type":"event","event":"pair_cancelled"})");
+  processor.on_host_session(true);
   r = send(processor, platform, authed(key, 11, "pair_confirm", "", host_hex, pair_nonce));
-  CHECK(r["error"] == "confirm_required");
-  processor.on_accel_z(-0.95f);
-  platform.now += 1000;
-  processor.on_accel_z(-0.95f);
-  CHECK(!platform.lines.empty() && platform.lines.back().find("pair_confirmed") == std::string::npos);
-  platform.now += 600;
-  processor.on_accel_z(-0.95f);
-  CHECK(platform.lines.back() == R"({"type":"event","event":"pair_confirmed"})");
+  CHECK(r["error"] == "no_pending_pairing");
+
+  // Host confirmation: the MAC-proven pair_confirm sent after the user confirms in Studio.
+  r = send(processor, platform, begin_line);
+  pair_nonce = r["result"]["pair_nonce"].as<std::string>();
   r = send(processor, platform, authed(key, 12, "pair_confirm", "", host_hex, pair_nonce));
   CHECK(r["ok"] == true && r["result"]["paired_hosts"] == 1);
   CHECK(processor.pairing_count() == 1);
@@ -219,17 +244,55 @@ int main(int argc, char** argv) {
                                     std::string(64, '0') + "\"}}");
   CHECK(r["error"] == "bad_args");
 
-  // Recovery: re-pair, then a held face-down gesture clears pairings and rotates identity.
+  // Re-pair (host mode), then switch to the stricter face-down mode (authenticated, persisted).
   r = send(processor, platform, std::string(R"({"v":1,"id":40,"op":"pair_begin","args":{"host_pub":")") + host_hex + "\"}}");
-  const std::string nonce3 = r["result"]["pair_nonce"].as<std::string>();
-  processor.on_accel_z(-1.0f);
-  platform.now += PAIR_GESTURE_MS;
-  processor.on_accel_z(-1.0f);
+  std::string nonce3 = r["result"]["pair_nonce"].as<std::string>();
   r = send(processor, platform, authed(key, 41, "pair_confirm", "", host_hex, nonce3));
   CHECK(r["ok"] == true);
+  r = send(processor, platform, R"({"v":1,"id":60,"op":"set_confirm_mode","args":{"mode":"face_down"}})");
+  CHECK(r["error"] == "unauthorized");  // needs a pairing
+  r = send(processor, platform, R"({"v":1,"id":61,"op":"challenge"})");
+  fresh = r["result"]["nonce"].as<std::string>();
+  r = send(processor, platform, authed(key, 62, "set_confirm_mode", R"({"mode":"sideways"})", host_hex, fresh));
+  CHECK(r["error"] == "bad_args" && state.confirm_mode == ConfirmMode::Host);
+  r = send(processor, platform, R"({"v":1,"id":63,"op":"challenge"})");
+  fresh = r["result"]["nonce"].as<std::string>();
+  r = send(processor, platform, authed(key, 64, "set_confirm_mode", R"({"mode":"face_down"})", host_hex, fresh),
+           Transport::Radio);
+  CHECK(r["error"] == "usb_required");
+  r = send(processor, platform, R"({"v":1,"id":65,"op":"challenge"})");
+  fresh = r["result"]["nonce"].as<std::string>();
+  r = send(processor, platform, authed(key, 66, "set_confirm_mode", R"({"mode":"face_down"})", host_hex, fresh));
+  CHECK(r["ok"] == true && r["result"]["confirm_mode"] == "face_down" && r["result"]["persisted"] == true);
+  CHECK(state.confirm_mode == ConfirmMode::FaceDown && platform.saved == ConfirmMode::FaceDown);
+  r = send(processor, platform, R"({"v":1,"id":67,"op":"status"})");
+  CHECK(r["result"]["confirm_mode"] == "face_down");
+
+  // Face-down mode: pair_confirm needs the physical hold first.
+  r = send(processor, platform, begin_line);
+  CHECK(r["result"]["confirm"] == "face_down" && r["result"]["hold_ms"] == 1500);
+  nonce3 = r["result"]["pair_nonce"].as<std::string>();
+  r = send(processor, platform, authed(key, 68, "pair_confirm", "", host_hex, nonce3));
+  CHECK(r["error"] == "confirm_required");
+  processor.on_accel_z(-0.95f);
+  platform.now += 1000;
+  processor.on_accel_z(-0.95f);
+  CHECK(platform.lines.back().find("pair_confirmed") == std::string::npos);
+  platform.now += 600;
+  processor.on_accel_z(-0.95f);
+  CHECK(platform.lines.back() == R"({"type":"event","event":"pair_confirmed"})");
+  r = send(processor, platform, authed(key, 69, "pair_confirm", "", host_hex, nonce3));
+  CHECK(r["ok"] == true && r["result"]["paired_hosts"] == 1);
+
+  // Face-down mode: reset_confirm from the host is refused; the held gesture resets.
   processor.on_accel_z(0.0f);
+  platform.random_queue.push_back(std::vector<uint8_t>(32, 0x77));  // next identity
   r = send(processor, platform, R"({"v":1,"id":42,"op":"reset_pairings"})");
-  CHECK(r["ok"] == true && r["result"]["hold_ms"] == 5000);
+  CHECK(r["ok"] == true && r["result"]["hold_ms"] == 5000 && r["result"]["confirm"] == "face_down");
+  std::string reset_nonce = r["result"]["reset_nonce"].as<std::string>();
+  CHECK(reset_nonce.size() == 32);
+  r = send(processor, platform, std::string(R"({"v":1,"id":43,"op":"reset_confirm","args":{"reset_nonce":")") + reset_nonce + "\"}}");
+  CHECK(r["error"] == "confirm_required" && processor.reset_pending());
   processor.on_accel_z(-1.0f);
   platform.now += 4000;
   processor.on_accel_z(0.2f);  // lifted too early: timer restarts
@@ -242,6 +305,62 @@ int main(int argc, char** argv) {
   CHECK(platform.lines.back() == R"({"type":"event","event":"pairings_reset"})");
   CHECK(processor.pairing_count() == 0);
   CHECK(std::memcmp(processor.device_public_key(), device_pub.data(), 32) != 0);
+  CHECK(state.confirm_mode == ConfirmMode::FaceDown);  // a reset keeps the chosen mode
+
+  // Back to host mode: pair with the gesture (new device identity), then relax the mode.
+  {
+    uint8_t new_pub[32];
+    std::memcpy(new_pub, processor.device_public_key(), 32);
+    uint8_t shared2[32];
+    crypto_x25519(shared2, host_priv.data(), new_pub);
+    uint8_t key2[32];
+    CommandProcessor::derive_key(shared2, host_pub.data(), new_pub, key2);
+    r = send(processor, platform, begin_line);
+    const std::string n4 = r["result"]["pair_nonce"].as<std::string>();
+    processor.on_accel_z(-1.0f);
+    platform.now += PAIR_GESTURE_MS;
+    processor.on_accel_z(-1.0f);
+    r = send(processor, platform, authed(key2, 70, "pair_confirm", "", host_hex, n4));
+    CHECK(r["ok"] == true);
+    processor.on_accel_z(0.0f);
+    r = send(processor, platform, R"({"v":1,"id":71,"op":"challenge"})");
+    fresh = r["result"]["nonce"].as<std::string>();
+    r = send(processor, platform, authed(key2, 72, "set_confirm_mode", R"({"mode":"host"})", host_hex, fresh));
+    CHECK(r["ok"] == true && r["result"]["confirm_mode"] == "host" && state.confirm_mode == ConfirmMode::Host);
+    CHECK(platform.saves == 2);
+  }
+
+  // Host mode reset: bound to the request's nonce and USB session, confirmed by Studio.
+  r = send(processor, platform, R"({"v":1,"id":73,"op":"reset_pairings"})");
+  CHECK(r["ok"] == true && r["result"]["confirm"] == "host");
+  reset_nonce = r["result"]["reset_nonce"].as<std::string>();
+  r = send(processor, platform, R"({"v":1,"id":74,"op":"reset_confirm","args":{"reset_nonce":"00000000000000000000000000000000"}})");
+  CHECK(r["error"] == "no_pending_reset" && processor.pairing_count() == 1);
+  r = send(processor, platform, R"({"v":1,"id":75,"op":"reset_confirm","args":{}})");
+  CHECK(r["error"] == "bad_args");
+  processor.on_host_session(false);  // unplug / port closed: the reset request is cancelled
+  CHECK(platform.lines.back() == R"({"type":"event","event":"reset_cancelled"})");
+  processor.on_host_session(true);
+  r = send(processor, platform, std::string(R"({"v":1,"id":76,"op":"reset_confirm","args":{"reset_nonce":")") + reset_nonce + "\"}}");
+  CHECK(r["error"] == "no_pending_reset" && processor.pairing_count() == 1);
+  r = send(processor, platform, R"({"v":1,"id":77,"op":"reset_pairings"})");
+  reset_nonce = r["result"]["reset_nonce"].as<std::string>();
+  r = send(processor, platform, R"({"v":1,"id":78,"op":"pair_cancel"})");
+  CHECK(r["ok"] == true && r["result"]["cancelled"] == true && !processor.reset_pending());
+  r = send(processor, platform, R"({"v":1,"id":79,"op":"reset_pairings"})");
+  reset_nonce = r["result"]["reset_nonce"].as<std::string>();
+  {
+    uint8_t before_pub[32];
+    std::memcpy(before_pub, processor.device_public_key(), 32);
+    r = send(processor, platform, std::string(R"({"v":1,"id":80,"op":"reset_confirm","args":{"reset_nonce":")") + reset_nonce + "\"}}");
+    CHECK(platform.lines.size() >= 2);
+    JsonDocument resp;
+    deserializeJson(resp, platform.lines[platform.lines.size() - 2]);
+    CHECK(resp["ok"] == true && resp["result"]["reset"] == true);
+    CHECK(platform.lines.back() == R"({"type":"event","event":"pairings_reset"})");
+    CHECK(processor.pairing_count() == 0 && !processor.reset_pending());
+    CHECK(std::memcmp(processor.device_public_key(), before_pub, 32) != 0);
+  }
 
   // Status reflects counters and stays read-only.
   r = send(processor, platform, R"({"v":1,"id":50,"op":"status"})");

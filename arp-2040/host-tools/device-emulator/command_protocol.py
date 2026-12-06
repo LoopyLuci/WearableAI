@@ -28,8 +28,12 @@ PAIR_KEY_LABEL = b"arp2040-pair-v1"
 PAIR_CODE_LABEL = b"arp2040-pair-code-v1"
 CMD_MAC_LABEL = b"arp2040-cmd-v1\n"
 MAC_MARKER = ',"mac":"'
+FIRMWARE_VERSION = "0.3.0"
 OPS = ["ping", "info", "status", "challenge", "set_stream", "pair_begin", "pair_confirm",
-       "pair_cancel", "unpair", "reset_pairings"]
+       "pair_cancel", "unpair", "reset_pairings", "reset_confirm", "set_confirm_mode"]
+# Pairing, its confirmation and the confirmation-mode switch are accepted over USB only.
+USB_ONLY_OPS = {"pair_begin", "pair_confirm", "reset_pairings", "reset_confirm", "set_confirm_mode"}
+CONFIRM_MODES = ("host", "face_down")
 
 
 def public_key(private: bytes) -> bytes:
@@ -80,13 +84,14 @@ class _Pending:
     started_ms: int
     confirmed: bool = False
     face_down_since: Optional[int] = None
+    session: int = 0
 
 
 class DeviceSimulator:
     """Behavioural model of the firmware command processor (single-threaded, line based)."""
 
     def __init__(self, *, clock: Callable[[], int] = None, rng: Callable[[int], bytes] = os.urandom,
-                 imu_ready: bool = True):
+                 imu_ready: bool = True, confirm_mode: str = "host"):
         self._clock = clock or (lambda: int(time.monotonic() * 1000))
         self._rng = rng
         self.imu_ready = imu_ready
@@ -99,6 +104,13 @@ class DeviceSimulator:
         self._pending: Optional[_Pending] = None
         self._reset_started: Optional[int] = None
         self._reset_face_down_since: Optional[int] = None
+        self._reset_nonce: Optional[bytes] = None
+        self._reset_session = 0
+        self.confirm_mode = confirm_mode
+        self.persisted_mode: Optional[str] = None
+        self.session = 1
+        self._host_connected = False
+        self._line_transport = "usb"
         self._challenge: Optional[tuple] = None
         self.rx = 0
         self.rejected = 0
@@ -111,7 +123,9 @@ class DeviceSimulator:
         self.device_pub = public_key(self._device_priv)
 
     # ---- framing -------------------------------------------------------------------
-    def push_bytes(self, data: bytes) -> None:
+    def push_bytes(self, data: bytes, transport: str = "usb") -> None:
+        if data and transport != self._line_transport:
+            self._buffer, self._discarding, self._line_transport = b"", False, transport
         for byte in data:
             if byte == 0x0A:
                 if self._discarding:
@@ -131,10 +145,34 @@ class DeviceSimulator:
                 else:
                     self._buffer += bytes([byte])
 
-    def send(self, line: str) -> dict:
+    def send(self, line: str, transport: str = "usb") -> dict:
         """Convenience: push one line and return the last record emitted."""
-        self.push_bytes(line.encode() + b"\n")
+        self.push_bytes(line.encode() + b"\n", transport)
         return self.output[-1]
+
+    def on_host_session(self, connected: bool) -> None:
+        """USB DTR changes start a new session and cancel pending confirmations."""
+        if connected == self._host_connected:
+            return
+        self._host_connected = connected
+        self.session += 1
+        if self._line_transport == "usb":
+            self._buffer, self._discarding = b"", False
+        if self._pending is not None:
+            self._pending = None
+            self._event("pair_cancelled")
+        if self._reset_started is not None:
+            self._clear_reset()
+            self._event("reset_cancelled")
+
+    def _clear_reset(self) -> None:
+        self._reset_started = self._reset_face_down_since = self._reset_nonce = None
+
+    def _reset_all(self) -> None:
+        self.pairings.clear()
+        self._challenge = None
+        self._new_identity()
+        self._clear_reset()
 
     # ---- records -------------------------------------------------------------------
     def _ok(self, cmd_id: int, op: str, result: dict) -> None:
@@ -185,6 +223,8 @@ class DeviceSimulator:
             return self._reject(cmd_id, op, "bad_version", -12)
         if not op:
             return self._reject(cmd_id, "", "unknown_op", -3)
+        if op in USB_ONLY_OPS and self._line_transport != "usb":
+            return self._reject(cmd_id, op, "usb_required", -9)
         args = command.get("args") if isinstance(command.get("args"), dict) else {}
         now = self._clock()
 
@@ -192,29 +232,44 @@ class DeviceSimulator:
             return self._ok(cmd_id, op, {"uptime_ms": now})
         if op == "info":
             return self._ok(cmd_id, op, {
-                "device": "nano-rp2040-connect", "firmware": "0.2.0", "commands": 1, "ops": OPS,
+                "device": "nano-rp2040-connect", "firmware": FIRMWARE_VERSION, "commands": 1, "ops": OPS,
                 "device_pub": self.device_pub.hex(), "paired_hosts": len(self.pairings),
                 "pairing_persistence": "ram", "radios": "disabled",
-                "rng": "ok" if self.rng_healthy else "unavailable"})
+                "rng": "ok" if self.rng_healthy else "unavailable",
+                "confirm_mode": self.confirm_mode, "pairing_transport": "usb"})
         if op == "status":
             return self._ok(cmd_id, op, {
                 "imu": self.imu_ready, "stream": self.stream_enabled, "rate_hz": self.sample_rate_hz,
                 "samples": self.samples_sent, "commands_received": self.rx,
                 "commands_rejected": self.rejected, "pairing_pending": self._pending is not None,
-                "reset_pending": self._reset_started is not None})
+                "reset_pending": self._reset_started is not None, "confirm_mode": self.confirm_mode})
         if op == "challenge":
             self._challenge = (self._rng(16), now)
             return self._ok(cmd_id, op, {"nonce": self._challenge[0].hex(), "ttl_ms": CHALLENGE_TTL_MS})
         if op == "pair_cancel":
-            was_active = self._pending is not None
+            was_active = self._pending is not None or self._reset_started is not None
             self._pending = None
+            self._clear_reset()
             return self._ok(cmd_id, op, {"cancelled": was_active})
         if op == "reset_pairings":
             if self._pending is not None:
                 return self._reject(cmd_id, op, "busy", -6)
             self._reset_started, self._reset_face_down_since = now, None
-            return self._ok(cmd_id, op, {"confirm": "face_down", "hold_ms": RESET_GESTURE_MS,
-                                         "timeout_ms": PAIRING_TIMEOUT_MS})
+            self._reset_nonce, self._reset_session = self._rng(16), self.session
+            return self._ok(cmd_id, op, {"confirm": self.confirm_mode, "reset_nonce": self._reset_nonce.hex(),
+                                         "hold_ms": RESET_GESTURE_MS, "timeout_ms": PAIRING_TIMEOUT_MS})
+        if op == "reset_confirm":
+            reset_nonce = self._hex(args.get("reset_nonce"), 16)
+            if reset_nonce is None:
+                return self._reject(cmd_id, op, "bad_args", -3)
+            if (self._reset_started is None or self._reset_session != self.session
+                    or not hmac.compare_digest(self._reset_nonce, reset_nonce)):
+                return self._reject(cmd_id, op, "no_pending_reset", -4)
+            if self.confirm_mode == "face_down":
+                return self._reject(cmd_id, op, "confirm_required", -1)
+            self._reset_all()
+            self._ok(cmd_id, op, {"reset": True, "paired_hosts": 0})
+            return self._event("pairings_reset")
         if op == "pair_begin":
             host_pub = self._hex(args.get("host_pub"), 32)
             if host_pub is None:
@@ -231,10 +286,11 @@ class DeviceSimulator:
                 shared = bytes(32)
             if shared == bytes(32):
                 return self._reject(cmd_id, op, "bad_args", -3)
-            self._pending = _Pending(host_pub, derive_key(shared, host_pub, self.device_pub), self._rng(16), now)
+            self._pending = _Pending(host_pub, derive_key(shared, host_pub, self.device_pub), self._rng(16), now,
+                                     session=self.session)
             return self._ok(cmd_id, op, {
                 "device_pub": self.device_pub.hex(), "code": comparison_code(host_pub, self.device_pub),
-                "pair_nonce": self._pending.nonce.hex(), "confirm": "face_down",
+                "pair_nonce": self._pending.nonce.hex(), "confirm": self.confirm_mode,
                 "hold_ms": PAIR_GESTURE_MS, "timeout_ms": PAIRING_TIMEOUT_MS})
 
         host_pub = self._hex(command.get("host"), 32)
@@ -243,12 +299,13 @@ class DeviceSimulator:
             return self._reject(cmd_id, op, "unauthorized", -9)
         if op == "pair_confirm":
             pending = self._pending
-            if pending is None or pending.host_pub != host_pub or pending.nonce != nonce:
+            if (pending is None or pending.session != self.session or pending.host_pub != host_pub
+                    or pending.nonce != nonce):
                 return self._reject(cmd_id, op, "no_pending_pairing", -4)
             if not self._verify_mac(line, pending.key):
                 self._pending = None
                 return self._reject(cmd_id, op, "unauthorized", -9)
-            if not pending.confirmed:
+            if self.confirm_mode == "face_down" and not pending.confirmed:
                 return self._reject(cmd_id, op, "confirm_required", -1)
             if host_pub not in self.pairings and len(self.pairings) >= MAX_PAIRINGS:
                 self._pending = None
@@ -268,6 +325,14 @@ class DeviceSimulator:
         if op == "unpair":
             del self.pairings[host_pub]
             return self._ok(cmd_id, op, {"paired_hosts": len(self.pairings)})
+        if op == "set_confirm_mode":
+            mode = args.get("mode")
+            if mode not in CONFIRM_MODES:
+                return self._reject(cmd_id, op, "bad_args", -3)
+            if self._pending is not None or self._reset_started is not None:
+                return self._reject(cmd_id, op, "busy", -6)
+            self.confirm_mode = self.persisted_mode = mode
+            return self._ok(cmd_id, op, {"confirm_mode": mode, "persisted": True})
         if op == "set_stream":
             enabled, rate = args.get("enabled"), args.get("rate_hz")
             if not isinstance(enabled, bool) or rate not in (5, 10, 20, 50) or isinstance(rate, bool):
@@ -297,10 +362,7 @@ class DeviceSimulator:
             elif self._reset_face_down_since is None:
                 self._reset_face_down_since = now
             elif now - self._reset_face_down_since >= RESET_GESTURE_MS:
-                self.pairings.clear()
-                self._challenge = None
-                self._new_identity()
-                self._reset_started = None
+                self._reset_all()
                 self._event("pairings_reset")
 
     def tick(self) -> None:
@@ -311,7 +373,7 @@ class DeviceSimulator:
             self._pending = None
             self._event("pair_expired")
         if self._reset_started is not None and now - self._reset_started >= PAIRING_TIMEOUT_MS:
-            self._reset_started = None
+            self._clear_reset()
             self._event("reset_expired")
 
 

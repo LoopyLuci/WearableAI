@@ -30,14 +30,23 @@ constexpr size_t MAC_HEX_LEN = 64;
 constexpr char PAIR_KEY_LABEL[] = "arp2040-pair-v1";
 constexpr char PAIR_CODE_LABEL[] = "arp2040-pair-code-v1";
 constexpr char CMD_MAC_LABEL[] = "arp2040-cmd-v1\n";
-constexpr char FIRMWARE_VERSION[] = "0.2.0";
+constexpr char FIRMWARE_VERSION[] = "0.3.0";
 constexpr char OPS_JSON[] =
     "[\"ping\",\"info\",\"status\",\"challenge\",\"set_stream\",\"pair_begin\","
-    "\"pair_confirm\",\"pair_cancel\",\"unpair\",\"reset_pairings\"]";
+    "\"pair_confirm\",\"pair_cancel\",\"unpair\",\"reset_pairings\",\"reset_confirm\","
+    "\"set_confirm_mode\"]";
 
-const char* const KNOWN_OPS[] = {"ping",         "info",        "status", "challenge",
-                                 "set_stream",   "pair_begin",  "pair_confirm",
-                                 "pair_cancel",  "unpair",      "reset_pairings"};
+const char* const KNOWN_OPS[] = {"ping",          "info",          "status",
+                                 "challenge",     "set_stream",    "pair_begin",
+                                 "pair_confirm",  "pair_cancel",   "unpair",
+                                 "reset_pairings", "reset_confirm", "set_confirm_mode"};
+
+// Operations that create or complete a pairing, or change how that is confirmed: USB only.
+bool usb_only(const char* op) {
+  return std::strcmp(op, "pair_begin") == 0 || std::strcmp(op, "pair_confirm") == 0 ||
+         std::strcmp(op, "reset_pairings") == 0 || std::strcmp(op, "reset_confirm") == 0 ||
+         std::strcmp(op, "set_confirm_mode") == 0;
+}
 
 const char* known_op(const char* op) {
   if (op == nullptr) return "";
@@ -64,6 +73,10 @@ bool elapsed(uint32_t now, uint32_t since, uint32_t duration) {
 }
 
 }  // namespace
+
+const char* confirm_mode_name(ConfirmMode mode) {
+  return mode == ConfirmMode::FaceDown ? "face_down" : "host";
+}
 
 void to_hex(const uint8_t* data, size_t len, char* out) {
   static const char digits[] = "0123456789abcdef";
@@ -157,7 +170,13 @@ int CommandProcessor::find_pairing(const uint8_t host_pub[32]) const {
   return -1;
 }
 
-void CommandProcessor::push_bytes(const uint8_t* data, size_t len) {
+void CommandProcessor::push_bytes(const uint8_t* data, size_t len, Transport transport) {
+  if (len > 0 && transport != _line_transport) {
+    // Never splice bytes from two transports into one command line.
+    _line_len = 0;
+    _discarding = false;
+    _line_transport = transport;
+  }
   for (size_t i = 0; i < len; ++i) {
     const char c = static_cast<char>(data[i]);
     if (c == '\n') {
@@ -181,6 +200,32 @@ void CommandProcessor::push_bytes(const uint8_t* data, size_t len) {
       }
     }
   }
+}
+
+void CommandProcessor::on_host_session(bool connected) {
+  if (connected == _host_connected) return;
+  _host_connected = connected;
+  ++_session;
+  if (_line_transport == Transport::Usb) {
+    _line_len = 0;
+    _discarding = false;
+  }
+  if (_pending.active) {
+    crypto_wipe(&_pending, sizeof(_pending));
+    emit_event("pair_cancelled");
+  }
+  if (_reset.active) {
+    crypto_wipe(&_reset, sizeof(_reset));
+    emit_event("reset_cancelled");
+  }
+}
+
+void CommandProcessor::reset_all_pairings() {
+  for (Pairing& pairing : _pairings) crypto_wipe(&pairing, sizeof(pairing));
+  crypto_wipe(&_challenge, sizeof(_challenge));
+  crypto_wipe(_device_priv, sizeof(_device_priv));
+  generate_identity();
+  crypto_wipe(&_reset, sizeof(_reset));
 }
 
 bool CommandProcessor::verify_mac(const char* line, size_t len, const uint8_t key[32]) const {
@@ -232,9 +277,15 @@ void CommandProcessor::handle_line(char* line, size_t len) {
     respond_error(id, "", "unknown_op", CODE_INVALID_PARAMETER);
     return;
   }
+  if (usb_only(op) && _line_transport != Transport::Usb) {
+    ++_rejected;
+    respond_error(id, op, "usb_required", CODE_SIGNATURE_INVALID);
+    return;
+  }
   const JsonObjectConst args = command["args"].as<JsonObjectConst>();
   const uint32_t now = _platform.now_ms();
   char buffer[MAX_RESPONSE_LINE];
+  const char* mode = confirm_mode_name(_state.confirm_mode);
 
   if (std::strcmp(op, "ping") == 0) {
     std::snprintf(buffer, sizeof(buffer), "{\"uptime_ms\":%lu}", static_cast<unsigned long>(now));
@@ -247,10 +298,11 @@ void CommandProcessor::handle_line(char* line, size_t len) {
     std::snprintf(buffer, sizeof(buffer),
                   "{\"device\":\"nano-rp2040-connect\",\"firmware\":\"%s\",\"commands\":%u,"
                   "\"ops\":%s,\"device_pub\":\"%s\",\"paired_hosts\":%u,"
-                  "\"pairing_persistence\":\"ram\",\"radios\":\"disabled\",\"rng\":\"%s\"}",
+                  "\"pairing_persistence\":\"ram\",\"radios\":\"disabled\",\"rng\":\"%s\","
+                  "\"confirm_mode\":\"%s\",\"pairing_transport\":\"usb\"}",
                   FIRMWARE_VERSION, static_cast<unsigned>(COMMAND_PROTOCOL_VERSION), OPS_JSON,
                   pub_hex, static_cast<unsigned>(pairing_count()),
-                  _state.rng_healthy ? "ok" : "unavailable");
+                  _state.rng_healthy ? "ok" : "unavailable", mode);
     respond_ok(id, op, buffer);
     return;
   }
@@ -258,12 +310,12 @@ void CommandProcessor::handle_line(char* line, size_t len) {
     std::snprintf(buffer, sizeof(buffer),
                   "{\"imu\":%s,\"stream\":%s,\"rate_hz\":%u,\"samples\":%lu,"
                   "\"commands_received\":%lu,\"commands_rejected\":%lu,"
-                  "\"pairing_pending\":%s,\"reset_pending\":%s}",
+                  "\"pairing_pending\":%s,\"reset_pending\":%s,\"confirm_mode\":\"%s\"}",
                   _state.imu_ready ? "true" : "false", _state.stream_enabled ? "true" : "false",
                   static_cast<unsigned>(_state.sample_rate_hz),
                   static_cast<unsigned long>(_state.samples_sent),
                   static_cast<unsigned long>(_rx), static_cast<unsigned long>(_rejected),
-                  _pending.active ? "true" : "false", _reset.active ? "true" : "false");
+                  _pending.active ? "true" : "false", _reset.active ? "true" : "false", mode);
     respond_ok(id, op, buffer);
     return;
   }
@@ -279,8 +331,10 @@ void CommandProcessor::handle_line(char* line, size_t len) {
     return;
   }
   if (std::strcmp(op, "pair_cancel") == 0) {
-    const bool was_active = _pending.active;
+    // Cancels whatever confirmation is pending: a pairing or a pairing reset.
+    const bool was_active = _pending.active || _reset.active;
     crypto_wipe(&_pending, sizeof(_pending));
+    crypto_wipe(&_reset, sizeof(_reset));
     std::snprintf(buffer, sizeof(buffer), "{\"cancelled\":%s}", was_active ? "true" : "false");
     respond_ok(id, op, buffer);
     return;
@@ -294,11 +348,39 @@ void CommandProcessor::handle_line(char* line, size_t len) {
     _reset = PendingReset{};
     _reset.active = true;
     _reset.started_ms = now;
+    _reset.session = _session;
+    _platform.random_bytes(_reset.nonce, sizeof(_reset.nonce));
+    char reset_hex[33];
+    to_hex(_reset.nonce, sizeof(_reset.nonce), reset_hex);
     std::snprintf(buffer, sizeof(buffer),
-                  "{\"confirm\":\"face_down\",\"hold_ms\":%lu,\"timeout_ms\":%lu}",
-                  static_cast<unsigned long>(RESET_GESTURE_MS),
+                  "{\"confirm\":\"%s\",\"reset_nonce\":\"%s\",\"hold_ms\":%lu,\"timeout_ms\":%lu}",
+                  mode, reset_hex, static_cast<unsigned long>(RESET_GESTURE_MS),
                   static_cast<unsigned long>(PAIRING_TIMEOUT_MS));
     respond_ok(id, op, buffer);
+    return;
+  }
+  if (std::strcmp(op, "reset_confirm") == 0) {
+    // Host confirmation of a reset requested in this USB session (the user confirmed in Studio).
+    uint8_t reset_nonce[16];
+    if (!read_hex_field(args["reset_nonce"], reset_nonce, sizeof(reset_nonce))) {
+      ++_rejected;
+      respond_error(id, op, "bad_args", CODE_INVALID_PARAMETER);
+      return;
+    }
+    if (!_reset.active || _reset.session != _session ||
+        !constant_time_equal(_reset.nonce, reset_nonce, sizeof(reset_nonce))) {
+      ++_rejected;
+      respond_error(id, op, "no_pending_reset", CODE_INVALID_STATE);
+      return;
+    }
+    if (_state.confirm_mode == ConfirmMode::FaceDown) {
+      ++_rejected;
+      respond_error(id, op, "confirm_required", CODE_NOT_READY);
+      return;
+    }
+    reset_all_pairings();
+    respond_ok(id, op, "{\"reset\":true,\"paired_hosts\":0}");
+    emit_event("pairings_reset");
     return;
   }
   if (std::strcmp(op, "pair_begin") == 0) {
@@ -335,6 +417,7 @@ void CommandProcessor::handle_line(char* line, size_t len) {
     _pending = PendingPairing{};
     _pending.active = true;
     _pending.started_ms = now;
+    _pending.session = _session;
     std::memcpy(_pending.host_pub, host_pub, 32);
     derive_key(shared, host_pub, _device_pub, _pending.key);
     crypto_wipe(shared, sizeof(shared));
@@ -345,9 +428,9 @@ void CommandProcessor::handle_line(char* line, size_t len) {
     to_hex(_pending.nonce, sizeof(_pending.nonce), nonce_hex);
     std::snprintf(buffer, sizeof(buffer),
                   "{\"device_pub\":\"%s\",\"code\":\"%06lu\",\"pair_nonce\":\"%s\","
-                  "\"confirm\":\"face_down\",\"hold_ms\":%lu,\"timeout_ms\":%lu}",
+                  "\"confirm\":\"%s\",\"hold_ms\":%lu,\"timeout_ms\":%lu}",
                   pub_hex, static_cast<unsigned long>(comparison_code(host_pub, _device_pub)),
-                  nonce_hex, static_cast<unsigned long>(PAIR_GESTURE_MS),
+                  nonce_hex, mode, static_cast<unsigned long>(PAIR_GESTURE_MS),
                   static_cast<unsigned long>(PAIRING_TIMEOUT_MS));
     respond_ok(id, op, buffer);
     return;
@@ -364,7 +447,8 @@ void CommandProcessor::handle_line(char* line, size_t len) {
   }
 
   if (std::strcmp(op, "pair_confirm") == 0) {
-    if (!_pending.active || !constant_time_equal(_pending.host_pub, host_pub, 32) ||
+    if (!_pending.active || _pending.session != _session ||
+        !constant_time_equal(_pending.host_pub, host_pub, 32) ||
         !constant_time_equal(_pending.nonce, nonce, sizeof(nonce))) {
       ++_rejected;
       respond_error(id, op, "no_pending_pairing", CODE_INVALID_STATE);
@@ -377,7 +461,9 @@ void CommandProcessor::handle_line(char* line, size_t len) {
       respond_error(id, op, "unauthorized", CODE_SIGNATURE_INVALID);
       return;
     }
-    if (!_pending.confirmed) {
+    // Host mode: this MAC-proven request, sent only after the user confirmed in Studio, is the
+    // confirmation. Face-down mode additionally needs the physical hold first.
+    if (_state.confirm_mode == ConfirmMode::FaceDown && !_pending.confirmed) {
       ++_rejected;
       respond_error(id, op, "confirm_required", CODE_NOT_READY);
       return;
@@ -437,6 +523,30 @@ void CommandProcessor::handle_line(char* line, size_t len) {
     respond_ok(id, op, buffer);
     return;
   }
+  if (std::strcmp(op, "set_confirm_mode") == 0) {
+    const char* requested = args["mode"].as<const char*>();
+    ConfirmMode next;
+    if (requested != nullptr && std::strcmp(requested, "host") == 0) {
+      next = ConfirmMode::Host;
+    } else if (requested != nullptr && std::strcmp(requested, "face_down") == 0) {
+      next = ConfirmMode::FaceDown;
+    } else {
+      ++_rejected;
+      respond_error(id, op, "bad_args", CODE_INVALID_PARAMETER);
+      return;
+    }
+    if (_pending.active || _reset.active) {
+      ++_rejected;
+      respond_error(id, op, "busy", CODE_BUSY);
+      return;
+    }
+    _state.confirm_mode = next;
+    const bool persisted = _platform.save_confirm_mode(next);
+    std::snprintf(buffer, sizeof(buffer), "{\"confirm_mode\":\"%s\",\"persisted\":%s}",
+                  confirm_mode_name(next), persisted ? "true" : "false");
+    respond_ok(id, op, buffer);
+    return;
+  }
   if (std::strcmp(op, "set_stream") == 0) {
     const JsonVariantConst enabled = args["enabled"];
     const JsonVariantConst rate = args["rate_hz"];
@@ -486,11 +596,7 @@ void CommandProcessor::on_accel_z(float az_g) {
       _reset.face_down = true;
       _reset.face_down_since = now;
     } else if (elapsed(now, _reset.face_down_since, RESET_GESTURE_MS)) {
-      for (Pairing& pairing : _pairings) crypto_wipe(&pairing, sizeof(pairing));
-      crypto_wipe(&_challenge, sizeof(_challenge));
-      crypto_wipe(_device_priv, sizeof(_device_priv));
-      generate_identity();
-      _reset = PendingReset{};
+      reset_all_pairings();
       emit_event("pairings_reset");
     }
   }
@@ -506,7 +612,7 @@ void CommandProcessor::tick() {
     emit_event("pair_expired");
   }
   if (_reset.active && elapsed(now, _reset.started_ms, PAIRING_TIMEOUT_MS)) {
-    _reset = PendingReset{};
+    crypto_wipe(&_reset, sizeof(_reset));
     emit_event("reset_expired");
   }
 }

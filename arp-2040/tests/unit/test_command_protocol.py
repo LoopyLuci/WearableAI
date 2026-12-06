@@ -42,21 +42,25 @@ def test_vectors_are_reproducible():
 
 
 def pair(device, clock, host_priv):
+    """Pairs in whatever confirmation mode the device is in (host click or face-down hold)."""
     host_pub = cp.public_key(host_priv)
     begin = device.send(cp.build_command(1, "pair_begin", {"host_pub": host_pub.hex()}))
     assert begin["ok"], begin
+    assert begin["result"]["confirm"] == device.confirm_mode
     device_pub = bytes.fromhex(begin["result"]["device_pub"])
     assert begin["result"]["code"] == cp.comparison_code(host_pub, device_pub)
     key = cp.derive_key(cp.shared_secret(host_priv, device_pub), host_pub, device_pub)
     nonce = bytes.fromhex(begin["result"]["pair_nonce"])
-    early = device.send(cp.build_command(2, "pair_confirm", key=key, host_pub=host_pub, nonce=nonce))
-    assert early["error"] == "confirm_required"
-    device.on_accel_z(-0.95)
-    clock.now += cp.PAIR_GESTURE_MS
-    device.on_accel_z(-0.95)
-    assert device.output[-1] == {"type": "event", "event": "pair_confirmed"}
+    if device.confirm_mode == "face_down":
+        early = device.send(cp.build_command(2, "pair_confirm", key=key, host_pub=host_pub, nonce=nonce))
+        assert early["error"] == "confirm_required"
+        device.on_accel_z(-0.95)
+        clock.now += cp.PAIR_GESTURE_MS
+        device.on_accel_z(-0.95)
+        assert device.output[-1] == {"type": "event", "event": "pair_confirmed"}
+        device.on_accel_z(0.0)
     done = device.send(cp.build_command(3, "pair_confirm", key=key, host_pub=host_pub, nonce=nonce))
-    assert done["ok"] and done["result"]["paired_hosts"] == 1
+    assert done["ok"] and done["result"]["paired_hosts"] >= 1
     return host_pub, key
 
 
@@ -70,6 +74,8 @@ def test_read_only_ops_and_framing_errors():
     assert device.send(cp.build_command(1, "ping"))["result"] == {"uptime_ms": 1000}
     info = device.send(cp.build_command(2, "info"))["result"]
     assert info["radios"] == "disabled" and info["commands"] == 1
+    assert info["confirm_mode"] == "host" and info["pairing_transport"] == "usb"
+    assert info["firmware"] == cp.FIRMWARE_VERSION and info["ops"] == cp.OPS
     assert device.send("nope")["error"] == "bad_frame"
     assert device.send('{"v":2,"id":3,"op":"ping"}')["error"] == "bad_version"
     assert device.send('{"v":1,"id":4,"op":"format_flash"}')["error"] == "unknown_op"
@@ -112,16 +118,75 @@ def test_vector_line_is_accepted_by_simulator():
 def test_reset_gesture_clears_pairings_and_rotates_identity():
     clock = Clock()
     device, _ = make_device(clock)
+    device.confirm_mode = "face_down"
     pair(device, clock, bytes(range(32)))
     old_pub = device.device_pub
     device.on_accel_z(0.0)
-    assert device.send(cp.build_command(60, "reset_pairings"))["ok"]
+    reset = device.send(cp.build_command(60, "reset_pairings"))
+    assert reset["ok"] and reset["result"]["confirm"] == "face_down"
+    refused = device.send(cp.build_command(61, "reset_confirm", {"reset_nonce": reset["result"]["reset_nonce"]}))
+    assert refused["error"] == "confirm_required" and device.pairings
     device.on_accel_z(-1.0)
     clock.now += cp.RESET_GESTURE_MS - 1
     device.on_accel_z(-1.0)
     assert device.pairings
     clock.now += 1
     device.on_accel_z(-1.0)
+    assert device.output[-1] == {"type": "event", "event": "pairings_reset"}
+    assert not device.pairings and device.device_pub != old_pub
+    assert device.confirm_mode == "face_down"
+
+
+def test_host_confirmed_pairing_needs_no_gesture_and_is_session_bound():
+    clock = Clock()
+    device, _ = make_device(clock)
+    device.on_host_session(True)
+    host_priv = bytes(range(32))
+    host_pub = cp.public_key(host_priv)
+    begin = device.send(cp.build_command(1, "pair_begin", {"host_pub": host_pub.hex()}))
+    assert begin["result"]["confirm"] == "host"
+    device_pub = bytes.fromhex(begin["result"]["device_pub"])
+    key = cp.derive_key(cp.shared_secret(host_priv, device_pub), host_pub, device_pub)
+    nonce = bytes.fromhex(begin["result"]["pair_nonce"])
+    device.on_host_session(False)  # the USB session that asked is gone
+    assert device.output[-1] == {"type": "event", "event": "pair_cancelled"}
+    device.on_host_session(True)
+    stale = device.send(cp.build_command(2, "pair_confirm", key=key, host_pub=host_pub, nonce=nonce))
+    assert stale["error"] == "no_pending_pairing"
+    pair(device, clock, host_priv)
+    assert len(device.pairings) == 1
+
+
+def test_pairing_ops_are_usb_only():
+    device, _ = make_device(Clock())
+    host_pub = cp.public_key(bytes(range(32)))
+    for op, args in (("pair_begin", {"host_pub": host_pub.hex()}), ("reset_pairings", None),
+                     ("reset_confirm", {"reset_nonce": "00" * 16}), ("set_confirm_mode", {"mode": "host"})):
+        response = device.send(cp.build_command(5, op, args), transport="radio")
+        assert (response["error"], response["code"]) == ("usb_required", -9), op
+    assert device.send(cp.build_command(6, "ping"), transport="radio")["ok"]
+    assert device._pending is None and device._reset_started is None
+
+
+def test_host_confirmed_reset_and_confirm_mode_switch():
+    clock = Clock()
+    device, _ = make_device(clock)
+    host_pub, key = pair(device, clock, bytes(range(32)))
+    assert authed(device, 10, "set_confirm_mode", {"mode": "sideways"}, host_pub, key)["error"] == "bad_args"
+    strict = authed(device, 12, "set_confirm_mode", {"mode": "face_down"}, host_pub, key)
+    assert strict["result"] == {"confirm_mode": "face_down", "persisted": True}
+    assert device.send(cp.build_command(14, "status"))["result"]["confirm_mode"] == "face_down"
+    relaxed = authed(device, 15, "set_confirm_mode", {"mode": "host"}, host_pub, key)
+    assert relaxed["result"]["confirm_mode"] == "host"
+    old_pub = device.device_pub
+    reset = device.send(cp.build_command(20, "reset_pairings"))["result"]
+    assert reset["confirm"] == "host" and len(reset["reset_nonce"]) == 32
+    wrong = device.send(cp.build_command(21, "reset_confirm", {"reset_nonce": "00" * 16}))
+    assert wrong["error"] == "no_pending_reset" and device.pairings
+    assert device.send(cp.build_command(22, "pair_cancel"))["result"] == {"cancelled": True}
+    reset = device.send(cp.build_command(23, "reset_pairings"))["result"]
+    device.send(cp.build_command(24, "reset_confirm", {"reset_nonce": reset["reset_nonce"]}))
+    assert device.output[-2]["result"] == {"reset": True, "paired_hosts": 0}
     assert device.output[-1] == {"type": "event", "event": "pairings_reset"}
     assert not device.pairings and device.device_pub != old_pub
 

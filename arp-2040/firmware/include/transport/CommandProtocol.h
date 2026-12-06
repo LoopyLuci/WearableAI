@@ -27,6 +27,16 @@ static constexpr uint32_t PAIR_GESTURE_MS = 1500;
 static constexpr uint32_t RESET_GESTURE_MS = 5000;
 static constexpr float FACE_DOWN_Z_G = -0.8f;
 
+/// How a pairing or a pairing reset is confirmed (ADR 0002, revised 2026-12-04).
+/// Host: the USB-connected host confirms (the user clicks Confirm in Studio); the default.
+/// FaceDown: the stricter opt-in mode; only the physical face-down hold confirms.
+enum class ConfirmMode : uint8_t { Host = 0, FaceDown = 1 };
+
+/// Where a command line arrived from. Pairing and confirmation operations are USB-only.
+enum class Transport : uint8_t { Usb = 0, Radio = 1 };
+
+const char* confirm_mode_name(ConfirmMode mode);
+
 /// Services the processor needs from the board. Injected so tests can be deterministic.
 class Platform {
 public:
@@ -36,6 +46,11 @@ public:
   virtual void random_bytes(uint8_t* out, size_t len) = 0;
   /// Writes one complete record; the implementation appends the newline.
   virtual void write_line(const char* line, size_t len) = 0;
+  /// Persists the confirmation mode across power cycles. Returns false when not persisted.
+  virtual bool save_confirm_mode(ConfirmMode mode) {
+    (void)mode;
+    return false;
+  }
 };
 
 /// Volatile device state that commands may read or (when authorized) change.
@@ -46,6 +61,8 @@ struct DeviceState {
   uint32_t samples_sent = 0;
   /// False when the hardware entropy source failed its health check; pairing then fails closed.
   bool rng_healthy = true;
+  /// Pairing/reset confirmation mode. Loaded from flash at boot; Host when nothing is stored.
+  ConfirmMode confirm_mode = ConfirmMode::Host;
 };
 
 struct Pairing {
@@ -61,7 +78,11 @@ public:
   /// Generates the device identity keypair. Call once at boot (and after reset).
   void begin();
   /// Feeds raw bytes received from the host. Complete lines are processed immediately.
-  void push_bytes(const uint8_t* data, size_t len);
+  /// A partial line is dropped if the next bytes come from a different transport.
+  void push_bytes(const uint8_t* data, size_t len, Transport transport = Transport::Usb);
+  /// Reports the USB host session (CDC DTR). A disconnect cancels pending pairings and resets,
+  /// so a confirmation can only complete in the USB session that requested it.
+  void on_host_session(bool connected);
   /// Feeds the latest accelerometer Z reading (g) for physical confirmation gestures.
   void on_accel_z(float az_g);
   /// Expires pending challenges, pairings and resets.
@@ -89,6 +110,7 @@ private:
     uint32_t started_ms = 0;
     uint32_t face_down_since = 0;
     bool face_down = false;
+    uint32_t session = 0;
     uint8_t host_pub[32] = {};
     uint8_t key[32] = {};
     uint8_t nonce[16] = {};
@@ -98,6 +120,8 @@ private:
     uint32_t started_ms = 0;
     uint32_t face_down_since = 0;
     bool face_down = false;
+    uint32_t session = 0;
+    uint8_t nonce[16] = {};
   };
   struct Challenge {
     bool active = false;
@@ -112,12 +136,16 @@ private:
   bool verify_mac(const char* line, size_t len, const uint8_t key[32]) const;
   int find_pairing(const uint8_t host_pub[32]) const;
   void generate_identity();
+  void reset_all_pairings();
 
   Platform& _platform;
   DeviceState& _state;
   char _line[MAX_COMMAND_LINE + 1] = {};
   size_t _line_len = 0;
   bool _discarding = false;
+  Transport _line_transport = Transport::Usb;
+  bool _host_connected = false;
+  uint32_t _session = 1;
   uint8_t _device_priv[32] = {};
   uint8_t _device_pub[32] = {};
   Pairing _pairings[MAX_PAIRINGS];

@@ -1,4 +1,8 @@
-"""Hardware validation of the ARP-2040 command channel v1 on a real Nano RP2040 Connect.
+"""Hardware validation of the ARP-2040 command channel v1 on a real Nano RP2040 Connect (firmware 0.2.0).
+
+Firmware 0.3.0 and later confirm pairing in Studio by default; validate them with Studio's Validation
+panel (arp-2040-studio/src-tauri/src/validation.rs), which runs the full suite including pairing.
+This script checks the 0.2.0 face-down behaviour and refuses to run against other versions.
 
 Run with the board attached and nothing else holding the serial port (close Studio):
 
@@ -283,6 +287,11 @@ def main() -> int:
     ap.add_argument("--report", help="write a JSON report to this path")
     args = ap.parse_args()
     board = Board(args.port)
+    version = (board.command("info").get("result") or {}).get("firmware")
+    if version != "0.2.0":
+        board.ser.close()
+        print(f"The board runs firmware {version}; this script validates 0.2.0 only. Use Studio's Validation panel.")
+        return 2
     try:
         phase_a(board)
         if args.pair:
