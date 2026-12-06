@@ -8,7 +8,7 @@ The requested backlog (items 0-7) was worked through in order, in small slices. 
 
 ## GUI-only slice (2026-12-06)
 
-Goal: everything is done from Studio, with nothing manual except plugging in hardware. Firmware 0.3.0 and the Studio panels were written on 2026-12-04 (left uncommitted) and finished, proven on the board through the GUI, and committed on 2026-12-06: `dfb1e62` (firmware 0.3.0) and `8cfd982` (Studio panels), plus this docs commit.
+Goal: everything is done from Studio, with nothing manual except plugging in hardware. Firmware 0.3.0 and the Studio panels were written on 2026-12-04 (left uncommitted) and finished, proven on the board through the GUI, and committed on 2026-12-06: `dfb1e62` (firmware 0.3.0) and `2d2900b` (Studio panels) and `7091de5` (docs). CI for `7091de5` is green on all 7 jobs: https://github.com/LoopyLuci/WearableAI/actions/runs/47713162379.
 
 Every flow below was driven in the release build through a temporary loopback WebView2 debugging session (CDP), then Studio was restarted normally.
 
