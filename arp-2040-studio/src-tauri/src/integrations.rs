@@ -399,8 +399,8 @@ struct TransferdRoute {
 #[serde(rename_all = "camelCase")]
 pub struct ModelInventory {
     base: String,
-    total_count: usize,
-    loaded_count: usize,
+    pub(crate) total_count: usize,
+    pub(crate) loaded_count: usize,
     unloaded_count: usize,
     unreported_state_count: usize,
     models: Vec<ModelInventoryEntry>,
@@ -1193,7 +1193,7 @@ pub(crate) fn compute_fabric_client() -> Result<Client, String> {
         .map_err(|error| format!("Could not create ComputeFabric HTTP client: {error}"))
 }
 
-async fn call_compute_fabric_read_only(
+pub(crate) async fn call_compute_fabric_read_only(
     client: &Client,
     endpoint: &str,
     token: Option<&str>,

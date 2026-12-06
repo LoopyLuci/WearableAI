@@ -145,7 +145,7 @@ pub async fn call(
         .await
         .map_err(|error| {
             if error.is_connect() {
-                "TransferDaemon is not running (its control hub refused the connection). Start TransferDaemon and retry.".to_owned()
+                "TransferDaemon's control hub refused the connection. Either TransferDaemon is stopped, or the running build has no control hub (an older build); the Services tab shows which.".to_owned()
             } else {
                 format!("Could not reach the TransferDaemon control hub for {operation}: {}", error.without_url())
             }

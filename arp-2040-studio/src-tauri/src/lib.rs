@@ -1,16 +1,25 @@
+mod board;
 mod compute_fabric_jobs;
 mod device_commands;
 mod device_tools;
+mod doctor;
+mod firmware;
 mod integrations;
+mod jobs;
+mod kindle;
 mod protocol;
 mod serial;
+mod services;
+mod tools;
 mod transferdaemon;
+mod validation;
 
 use tauri::Manager;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             if cfg!(debug_assertions) {
                 app.handle().plugin(
@@ -24,6 +33,8 @@ pub fn run() {
             app.manage(device_commands::DeviceCommandState::default());
             app.manage(compute_fabric_jobs::ComputeFabricConfirmations::default());
             app.manage(transferdaemon::TransferConfirmations::default());
+            app.manage(jobs::Jobs::default());
+            app.manage(firmware::FirmwareState::default());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -36,6 +47,38 @@ pub fn run() {
             crate::device_commands::device_unpair,
             crate::device_commands::device_forget_pairing,
             crate::device_commands::device_pairings,
+            crate::device_commands::device_reset_confirm,
+            crate::device_commands::device_set_confirm_mode,
+            crate::jobs::job_get,
+            crate::jobs::job_list,
+            crate::jobs::job_cancel,
+            crate::jobs::job_answer,
+            crate::tools::tools_overview,
+            crate::tools::tools_install,
+            crate::firmware::firmware_overview,
+            crate::firmware::firmware_board_probe,
+            crate::firmware::firmware_prepare_flash,
+            crate::firmware::firmware_start_flash,
+            crate::firmware::firmware_discard_flash,
+            crate::firmware::firmware_backup,
+            crate::firmware::firmware_reboot_to_application,
+            crate::firmware::firmware_clear_settings,
+            crate::firmware::firmware_import,
+            crate::firmware::firmware_build,
+            crate::validation::validation_run,
+            crate::validation::validation_results,
+            crate::services::services_status,
+            crate::services::services_control,
+            crate::kindle::kindle_status,
+            crate::kindle::kindle_find_apks,
+            crate::kindle::kindle_install,
+            crate::kindle::kindle_wireless_adb,
+            crate::kindle::kindle_collect_report,
+            crate::doctor::doctor_run,
+            crate::doctor::doctor_fix,
+            crate::compute_fabric_jobs::compute_fabric_prepare_pairing_invite,
+            crate::compute_fabric_jobs::compute_fabric_prepare_pairing_accept,
+            crate::compute_fabric_jobs::compute_fabric_pairing_overview,
             crate::device_tools::inspect_connected_devices,
             crate::device_tools::run_mobileagents_instrumentation,
             crate::device_tools::compile_firmware,
@@ -60,7 +103,8 @@ pub fn run() {
             crate::serial::serial_list_ports,
             crate::serial::serial_open,
             crate::serial::serial_read,
-            crate::serial::serial_close
+            crate::serial::serial_close,
+            crate::serial::serial_status
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

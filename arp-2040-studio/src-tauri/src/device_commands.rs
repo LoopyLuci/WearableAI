@@ -411,12 +411,58 @@ fn send_authenticated(
     Ok(id)
 }
 
+/// Removes Studio's stored key for a device identity (e.g. after the device reset its pairings).
+pub(crate) fn forget_pairing(app: &AppHandle, device_pub: &str) -> Result<(), String> {
+    let dir = storage_dir(app)?;
+    let mut store = load_store(&dir)?;
+    store.pairings.remove(device_pub);
+    save_store(&dir, &store)
+}
+
 #[tauri::command]
 pub fn device_forget_pairing(app: AppHandle, device_pub: String) -> Result<(), String> {
-    let dir = storage_dir(&app)?;
-    let mut store = load_store(&dir)?;
-    store.pairings.remove(&device_pub);
-    save_store(&dir, &store)
+    forget_pairing(&app, &device_pub)
+}
+
+/// Confirms a pending `reset_pairings` from Studio (host confirmation mode). The nonce ties the
+/// confirmation to the request the device issued on this USB session; the board refuses it over
+/// the radio and when strict (face-down) mode is on.
+#[tauri::command]
+pub fn device_reset_confirm(
+    serial: State<'_, SerialConnection>,
+    commands: State<'_, DeviceCommandState>,
+    reset_nonce: String,
+) -> Result<u32, String> {
+    let nonce = from_hex::<16>(&reset_nonce)?;
+    let id = commands.next_id();
+    let args = format!(r#"{{"reset_nonce":"{}"}}"#, to_hex(&nonce));
+    serial.write_line(&build_command(id, "reset_confirm", Some(&args), None))?;
+    Ok(id)
+}
+
+/// Switches how the device confirms pairing and reset: `host` (Studio confirmation over USB,
+/// the default) or `face_down` (strict mode: the physical hold is also required).
+#[tauri::command]
+pub fn device_set_confirm_mode(
+    app: AppHandle,
+    serial: State<'_, SerialConnection>,
+    commands: State<'_, DeviceCommandState>,
+    device_pub: String,
+    nonce: String,
+    mode: String,
+) -> Result<u32, String> {
+    if mode != "host" && mode != "face_down" {
+        return Err("Confirmation mode must be host or face_down.".to_owned());
+    }
+    send_authenticated(
+        &app,
+        &serial,
+        &commands,
+        &device_pub,
+        &nonce,
+        "set_confirm_mode",
+        Some(&format!(r#"{{"mode":"{mode}"}}"#)),
+    )
 }
 
 #[tauri::command]

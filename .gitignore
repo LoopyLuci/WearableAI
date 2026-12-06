@@ -43,3 +43,5 @@ htmlcov/
 ProjectData.md
 arp-2040/tests/host/.deps/
 arp-2040-studio/tools/otg-reports/
+# Studio bundles the released firmware image (checked against firmware/manifest.json by cargo test)
+!arp-2040-studio/src-tauri/firmware/arp2040-firmware.bin

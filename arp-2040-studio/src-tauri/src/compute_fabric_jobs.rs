@@ -50,6 +50,8 @@ pub struct JobRequest {
 enum PendingAction {
     Submit { spec: Value },
     Cancel { id: String },
+    PairingInvite { ttl_s: u64 },
+    PairingAccept { invite: String, name: String },
 }
 
 struct Pending {
@@ -78,6 +80,8 @@ pub struct PreparedAction {
 pub struct ActionResult {
     action: String,
     job_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    detail: Option<Value>,
 }
 
 fn is_safe_name(value: &str) -> bool {
@@ -340,6 +344,7 @@ async fn execute(
             Ok(ActionResult {
                 action: "submitted".into(),
                 job_id: id.to_owned(),
+                detail: None,
             })
         }
         PendingAction::Cancel { id } => {
@@ -353,9 +358,83 @@ async fn execute(
             Ok(ActionResult {
                 action: "cancelled".into(),
                 job_id: id,
+                detail: None,
+            })
+        }
+        PendingAction::PairingInvite { ttl_s } => {
+            let result =
+                call_mutating(client, endpoint, token, "pairing.invite", &json!({"ttl_s": ttl_s}))
+                    .await?;
+            Ok(ActionResult {
+                action: "invited".into(),
+                job_id: String::new(),
+                detail: Some(result),
+            })
+        }
+        PendingAction::PairingAccept { invite, name } => {
+            let result = call_mutating(
+                client,
+                endpoint,
+                token,
+                "pairing.accept",
+                &json!({"invite": invite, "name": name}),
+            )
+            .await?;
+            Ok(ActionResult {
+                action: "paired".into(),
+                job_id: String::new(),
+                detail: Some(result),
             })
         }
     }
+}
+
+const MAX_INVITE_TTL_S: u64 = 24 * 3600;
+const MAX_INVITE_CHARS: usize = 4096;
+
+pub fn prepare_pairing_invite(
+    store: &ComputeFabricConfirmations,
+    base_url: &str,
+    ttl_s: u64,
+    now: Instant,
+) -> Result<PreparedAction, String> {
+    let endpoint = normalize_endpoint(base_url)?;
+    if ttl_s == 0 || ttl_s > MAX_INVITE_TTL_S {
+        return Err("The invite lifetime must be between 1 second and 24 hours.".to_owned());
+    }
+    let summary = format!(
+        "Create a ComputeFabric pairing invite on {endpoint}, valid for {} minute(s). Anyone holding the invite can join this fabric until it expires.",
+        ttl_s.div_ceil(60)
+    );
+    let id = store.insert(endpoint.clone(), PendingAction::PairingInvite { ttl_s }, now)?;
+    Ok(prepared(id, endpoint, summary, json!({"ttl_s": ttl_s})))
+}
+
+pub fn prepare_pairing_accept(
+    store: &ComputeFabricConfirmations,
+    base_url: &str,
+    invite: &str,
+    name: &str,
+    now: Instant,
+) -> Result<PreparedAction, String> {
+    let endpoint = normalize_endpoint(base_url)?;
+    let invite = invite.trim();
+    let name = name.trim();
+    if invite.is_empty() || invite.len() > MAX_INVITE_CHARS || invite.chars().any(char::is_control) {
+        return Err("Paste a ComputeFabric invite.".to_owned());
+    }
+    if name.is_empty() || !is_safe_name(name) {
+        return Err(format!("Give this node a name of at most {MAX_NAME_CHARS} characters."));
+    }
+    let summary = format!(
+        "Join the fabric from the pasted invite as \"{name}\" using the node at {endpoint}. This node will then trust and accept work from that fabric."
+    );
+    let id = store.insert(
+        endpoint.clone(),
+        PendingAction::PairingAccept { invite: invite.to_owned(), name: name.to_owned() },
+        now,
+    )?;
+    Ok(prepared(id, endpoint, summary, json!({"name": name})))
 }
 
 fn cf_token() -> Option<String> {
@@ -380,6 +459,53 @@ pub fn compute_fabric_prepare_cancel(
     job_id: String,
 ) -> Result<PreparedAction, String> {
     prepare_cancel(&state, &base_url, job_id.trim(), Instant::now())
+}
+
+#[tauri::command]
+pub fn compute_fabric_prepare_pairing_invite(
+    state: tauri::State<'_, ComputeFabricConfirmations>,
+    base_url: String,
+    ttl_s: u64,
+) -> Result<PreparedAction, String> {
+    prepare_pairing_invite(&state, &base_url, ttl_s, Instant::now())
+}
+
+#[tauri::command]
+pub fn compute_fabric_prepare_pairing_accept(
+    state: tauri::State<'_, ComputeFabricConfirmations>,
+    base_url: String,
+    invite: String,
+    name: String,
+) -> Result<PreparedAction, String> {
+    prepare_pairing_accept(&state, &base_url, &invite, &name, Instant::now())
+}
+
+/// Pairing state and known nodes, read-only.
+#[tauri::command]
+pub async fn compute_fabric_pairing_overview(base_url: String) -> Result<Value, String> {
+    let endpoint = normalize_endpoint(&base_url)?;
+    let client = compute_fabric_client()?;
+    let token = cf_token();
+    let pairing = crate::integrations::call_compute_fabric_read_only(
+        &client,
+        &endpoint,
+        token.as_deref(),
+        "pairing.status",
+    )
+    .await?;
+    let nodes = crate::integrations::call_compute_fabric_read_only(
+        &client,
+        &endpoint,
+        token.as_deref(),
+        "nodes.list",
+    )
+    .await
+    .unwrap_or(Value::Null);
+    Ok(json!({
+        "endpoint": endpoint,
+        "pairing": pairing.get("result").cloned().unwrap_or(pairing),
+        "nodes": nodes.get("result").cloned().unwrap_or(nodes),
+    }))
 }
 
 #[tauri::command]
@@ -578,7 +704,8 @@ mod tests {
             result,
             ActionResult {
                 action: "submitted".into(),
-                job_id: "job-00000000017f00aabbccddeeff0011".into()
+                job_id: "job-00000000017f00aabbccddeeff0011".into(),
+                detail: None,
             }
         );
     }
@@ -615,5 +742,20 @@ mod tests {
         .unwrap_err();
         server.join().unwrap();
         assert!(error.contains("forbidden"), "{error}");
+    }
+
+    #[test]
+    fn pairing_actions_are_validated_before_confirmation() {
+        let store = ComputeFabricConfirmations::default();
+        let now = Instant::now();
+        assert!(prepare_pairing_invite(&store, "http://127.0.0.1:7878", 0, now).is_err());
+        assert!(prepare_pairing_invite(&store, "http://example.com:7878", 600, now).is_err());
+        let invite = prepare_pairing_invite(&store, "http://127.0.0.1:7878", 600, now).unwrap();
+        assert!(invite.summary.contains("10 minute"));
+        assert!(prepare_pairing_accept(&store, "http://127.0.0.1:7878", "", "node", now).is_err());
+        assert!(prepare_pairing_accept(&store, "http://127.0.0.1:7878", "cf-invite", "bad\u{7}", now).is_err());
+        let accept = prepare_pairing_accept(&store, "http://127.0.0.1:7878", " cf-invite ", "studio", now).unwrap();
+        let (_, action) = store.take(&accept.confirmation_id, now).unwrap();
+        assert_eq!(action, PendingAction::PairingAccept { invite: "cf-invite".into(), name: "studio".into() });
     }
 }

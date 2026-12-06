@@ -1,118 +1,56 @@
-import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
+import {
+  beginPairing,
+  challenge,
+  deviceOp,
+  finishPairing,
+  onDeviceEvent,
+  send,
+  storedPairings,
+  type DevicePairing,
+  type PairingStart,
+} from './deviceChannel';
+import { Button, Card, ConfirmDialog, Notice, Pill, colors } from './ui';
 
-export interface RespRecord {
-  type: 'resp';
-  id: number;
-  op: string;
-  ok: boolean;
-  result?: Record<string, unknown>;
-  error?: string;
-  code?: number;
-}
+export type { EventRecord, RespRecord } from './deviceChannel';
 
-export interface EventRecord {
-  type: 'event';
-  event: 'pair_confirmed' | 'pair_expired' | 'pairings_reset' | 'reset_expired';
-}
+const STREAM_RATES = [5, 10, 20, 50];
 
-export type CommandRecordSink = MutableRefObject<((records: Array<{ type: string }>) => void) | null>;
-
-interface DevicePairing {
-  devicePub: string;
-  pairedAtUnix: number;
-}
-
-interface PairingInProgress {
-  devicePub: string;
-  code: string;
-  holdMs: number;
+interface PairingInProgress extends PairingStart {
   confirmed: boolean;
 }
 
-const RESPONSE_TIMEOUT_MS = 5000;
-const STREAM_RATES = [5, 10, 20, 50];
+interface ResetInProgress {
+  confirm: 'host' | 'face_down';
+  devicePub: string;
+}
 
-const panel = { background: '#111827', border: '1px solid #263244', borderRadius: 8, padding: 16, maxWidth: 900, marginTop: 12 };
+type Dialog = null | 'reset' | 'unpair' | 'stream';
 
-export function DeviceCommands({ sink, connected }: { sink: CommandRecordSink; connected: boolean }) {
-  const waiters = useRef(new Map<number, (record: RespRecord) => void>());
+export function DeviceCommands({ connected }: { connected: boolean }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [status, setStatus] = useState('');
   const [lastResult, setLastResult] = useState('');
   const [devicePub, setDevicePub] = useState('');
+  const [confirmMode, setConfirmModeState] = useState<'host' | 'face_down' | ''>('');
   const [pairings, setPairings] = useState<DevicePairing[]>([]);
   const [pairing, setPairing] = useState<PairingInProgress | null>(null);
+  const [reset, setReset] = useState<ResetInProgress | null>(null);
   const [streamEnabled, setStreamEnabled] = useState(true);
   const [streamRate, setStreamRate] = useState(20);
-  const resetFor = useRef('');
+  const [dialog, setDialog] = useState<Dialog>(null);
 
   const refreshPairings = useCallback(async () => {
     try {
-      setPairings(await invoke<DevicePairing[]>('device_pairings'));
+      setPairings(await storedPairings());
     } catch (err) {
       setError(String(err));
     }
   }, []);
 
-  useEffect(() => {
-    void refreshPairings();
-  }, [refreshPairings]);
-
-  useEffect(() => {
-    sink.current = (records) => {
-      for (const record of records) {
-        if (record.type === 'resp') {
-          const resp = record as RespRecord;
-          const waiter = waiters.current.get(resp.id);
-          if (waiter) {
-            waiters.current.delete(resp.id);
-            waiter(resp);
-          }
-        } else if (record.type === 'event') {
-          const event = (record as EventRecord).event;
-          if (event === 'pair_confirmed') {
-            setPairing((current) => (current ? { ...current, confirmed: true } : current));
-            setStatus('Physical confirmation received. Select “Finish pairing”.');
-          } else if (event === 'pair_expired') {
-            setPairing(null);
-            setError('The pairing request expired on the device. Start again.');
-          } else if (event === 'pairings_reset') {
-            const forget = resetFor.current;
-            resetFor.current = '';
-            setStatus('The device cleared all pairings and generated a new identity.');
-            setDevicePub('');
-            if (forget) void invoke('device_forget_pairing', { devicePub: forget }).then(refreshPairings);
-          } else if (event === 'reset_expired') {
-            setError('The reset request expired without the physical confirmation.');
-          }
-        }
-      }
-    };
-    return () => {
-      sink.current = null;
-    };
-  }, [refreshPairings, sink]);
-
-  const awaitResponse = (id: number) =>
-    new Promise<RespRecord>((resolve, reject) => {
-      const timer = window.setTimeout(() => {
-        waiters.current.delete(id);
-        reject(new Error('The device did not reply within 5 s. Is it running firmware with command support?'));
-      }, RESPONSE_TIMEOUT_MS);
-      waiters.current.set(id, (record) => {
-        window.clearTimeout(timer);
-        resolve(record);
-      });
-    });
-
-  const expectOk = (record: RespRecord) => {
-    if (!record.ok) throw new Error(`Device refused ${record.op}: ${record.error} (${record.code})`);
-    return record.result ?? {};
-  };
-
-  const run = async (label: string, action: () => Promise<void>) => {
+  const run = useCallback(async (label: string, action: () => Promise<void>) => {
     setBusy(true);
     setError('');
     setStatus(label);
@@ -124,140 +62,206 @@ export function DeviceCommands({ sink, connected }: { sink: CommandRecordSink; c
     } finally {
       setBusy(false);
     }
-  };
+  }, []);
+
+  const readInfo = useCallback(async () => {
+    const result = await deviceOp('info');
+    if (typeof result.device_pub === 'string') setDevicePub(result.device_pub);
+    if (result.confirm_mode === 'host' || result.confirm_mode === 'face_down') setConfirmModeState(result.confirm_mode);
+    return result;
+  }, []);
+
+  useEffect(() => {
+    void refreshPairings();
+  }, [refreshPairings]);
+
+  // Identify the board as soon as the command channel is available.
+  useEffect(() => {
+    if (!connected) return;
+    const timer = window.setTimeout(() => {
+      readInfo().catch(() => undefined);
+    }, 400);
+    return () => window.clearTimeout(timer);
+  }, [connected, readInfo]);
+
+  useEffect(
+    () =>
+      onDeviceEvent(({ event }) => {
+        if (event === 'pair_confirmed') {
+          setPairing((current) => (current ? { ...current, confirmed: true } : current));
+          setStatus('The board confirmed the hold. Select “Finish pairing”.');
+        } else if (event === 'pair_expired') {
+          setPairing(null);
+          setError('The pairing request expired on the board. Start again.');
+        } else if (event === 'pair_cancelled') {
+          setPairing(null);
+          setReset(null);
+          setError('The USB session changed, so the board cancelled the pending request. Start again.');
+        } else if (event === 'pairings_reset') {
+          setReset((current) => {
+            if (current?.devicePub) void invoke('device_forget_pairing', { devicePub: current.devicePub }).then(refreshPairings);
+            return null;
+          });
+          setStatus('The board cleared all pairings and generated a new identity.');
+          setDevicePub('');
+          window.setTimeout(() => {
+            readInfo().catch(() => undefined);
+          }, 300);
+        } else if (event === 'reset_expired') {
+          setReset(null);
+          setError('The reset request expired without confirmation.');
+        } else if (event === 'reset_cancelled') {
+          setReset(null);
+          setError('The USB session changed, so the board cancelled the reset request.');
+        }
+      }),
+    [readInfo, refreshPairings],
+  );
 
   const simple = (op: 'ping' | 'info' | 'status') =>
     run(`Sending ${op}…`, async () => {
-      const result = expectOk(await awaitResponse(await invoke<number>('device_command', { op })));
-      if (op === 'info' && typeof result.device_pub === 'string') setDevicePub(result.device_pub);
+      const result = op === 'info' ? await readInfo() : await deviceOp(op);
       setLastResult(JSON.stringify(result, null, 2));
       setStatus(`${op} succeeded.`);
     });
 
-  const challenge = async () => {
-    const result = expectOk(await awaitResponse(await invoke<number>('device_command', { op: 'challenge' })));
-    if (typeof result.nonce !== 'string') throw new Error('The device returned no challenge.');
-    return result.nonce;
-  };
-
   const currentDevicePub = async () => {
     if (devicePub) return devicePub;
-    const result = expectOk(await awaitResponse(await invoke<number>('device_command', { op: 'info' })));
-    if (typeof result.device_pub !== 'string') throw new Error('The device did not report its identity.');
-    setDevicePub(result.device_pub);
+    const result = await readInfo();
+    if (typeof result.device_pub !== 'string') throw new Error('The board did not report its identity.');
     return result.device_pub;
   };
 
-  const beginPairing = () =>
+  const startPairing = () =>
     run('Requesting pairing…', async () => {
-      const result = expectOk(await awaitResponse(await invoke<number>('device_pair_begin')));
-      const code = await invoke<string>('device_pair_prepare', {
-        devicePub: result.device_pub,
-        pairNonce: result.pair_nonce,
-        code: result.code,
-      });
-      setDevicePub(String(result.device_pub));
-      setPairing({ devicePub: String(result.device_pub), code, holdMs: Number(result.hold_ms), confirmed: false });
-      setStatus('Place the board face down and hold it still to confirm you are physically present.');
+      const started = await beginPairing();
+      setDevicePub(started.devicePub);
+      setConfirmModeState(started.confirm);
+      setPairing({ ...started, confirmed: started.confirm === 'host' });
+      setStatus(
+        started.confirm === 'host'
+          ? 'Check the code, then confirm pairing here in Studio.'
+          : 'Strict mode: place the board face down and hold it still, then finish pairing.',
+      );
     });
 
-  const finishPairing = () =>
+  const completePairing = () =>
     run('Finishing pairing…', async () => {
       if (!pairing) return;
-      expectOk(await awaitResponse(await invoke<number>('device_pair_confirm')));
-      await invoke('device_pair_commit', { devicePub: pairing.devicePub });
+      await finishPairing(pairing.devicePub);
       setPairing(null);
       await refreshPairings();
-      setStatus('Paired. Studio can now send authenticated commands to this device.');
+      setStatus('Paired. Studio can now send authenticated commands to this board.');
     });
 
   const cancelPairing = () =>
-    run('Cancelling pairing…', async () => {
-      expectOk(await awaitResponse(await invoke<number>('device_command', { op: 'pair_cancel' })));
+    run('Cancelling…', async () => {
+      await deviceOp('pair_cancel');
       setPairing(null);
-      setStatus('Pairing cancelled.');
+      setReset(null);
+      setStatus('Cancelled.');
     });
 
-  const applyStream = () => {
-    if (!window.confirm(`Set device streaming to ${streamEnabled ? `${streamRate} Hz` : 'off'}? This lasts until the board resets.`)) return;
-    void run('Applying stream settings…', async () => {
+  const applyStream = () =>
+    run('Applying stream settings…', async () => {
       const pub = await currentDevicePub();
       const nonce = await challenge();
-      const result = expectOk(
-        await awaitResponse(
-          await invoke<number>('device_set_stream', { devicePub: pub, nonce, enabled: streamEnabled, rateHz: streamRate }),
-        ),
-      );
+      const result = await send('device_set_stream', { devicePub: pub, nonce, enabled: streamEnabled, rateHz: streamRate });
       setLastResult(JSON.stringify(result, null, 2));
-      setStatus('Stream settings applied (volatile).');
+      setStatus('Stream settings applied (until the board restarts).');
     });
-  };
 
-  const unpair = () => {
-    if (!window.confirm('Remove this Studio pairing from the device?')) return;
-    void run('Unpairing…', async () => {
+  const unpair = () =>
+    run('Unpairing…', async () => {
       const pub = await currentDevicePub();
       const nonce = await challenge();
-      expectOk(await awaitResponse(await invoke<number>('device_unpair', { devicePub: pub, nonce })));
+      await send('device_unpair', { devicePub: pub, nonce });
       await invoke('device_forget_pairing', { devicePub: pub });
       await refreshPairings();
-      setStatus('Unpaired on the device and removed from Studio.');
+      setStatus('Unpaired on the board and removed from Studio.');
     });
-  };
 
-  const resetPairings = () => {
-    if (!window.confirm('Clear ALL pairings on the device? You must then hold the board face down for 5 seconds.')) return;
-    void run('Requesting pairing reset…', async () => {
-      resetFor.current = devicePub;
-      expectOk(await awaitResponse(await invoke<number>('device_command', { op: 'reset_pairings' })));
-      setStatus('Hold the board face down for 5 seconds to confirm the reset (60 s window).');
+  const resetPairings = () =>
+    run('Resetting all pairings…', async () => {
+      const pub = await currentDevicePub().catch(() => '');
+      const result = await deviceOp('reset_pairings');
+      const mode = result.confirm === 'face_down' ? 'face_down' : 'host';
+      setReset({ confirm: mode, devicePub: pub });
+      if (mode === 'host') {
+        // The dialog the user just confirmed is the Studio confirmation; the nonce ties it to
+        // this USB session's request.
+        await send('device_reset_confirm', { resetNonce: result.reset_nonce });
+        setStatus('Reset confirmed. The board is clearing its pairings…');
+      } else {
+        setStatus('Strict mode: hold the board face down for 5 seconds to confirm the reset (60 s window).');
+      }
     });
-  };
 
   const paired = pairings.some((entry) => entry.devicePub === devicePub);
   const disabled = !connected || busy;
 
   return (
-    <section aria-label="Device commands" style={panel}>
-      <h4 style={{ marginTop: 0 }}>Device commands</h4>
-      <p style={{ color: '#aab6c8', fontSize: 13 }}>
-        Commands share the USB link with telemetry using the versioned command channel. Read-only commands need no
-        pairing; changing device settings requires a Studio pairing confirmed by placing the board face down.
-        Bluetooth and Wi-Fi stay off.
+    <Card title="Device commands">
+      <p style={{ color: colors.muted, fontSize: 13, marginTop: 0 }}>
+        Commands share the USB link with telemetry. Read-only commands need no pairing. Changing settings needs a
+        Studio pairing, which you confirm here in Studio while the board is connected by USB
+        {confirmMode === 'face_down' ? ' and, because strict mode is on, by holding the board face down' : ''}. Pairing is
+        refused over Bluetooth and Wi-Fi, which stay off.
       </p>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-        <button type="button" disabled={disabled} onClick={() => void simple('ping')}>Ping</button>
-        <button type="button" disabled={disabled} onClick={() => void simple('info')}>Device info</button>
-        <button type="button" disabled={disabled} onClick={() => void simple('status')}>Device status</button>
+        <Button disabled={disabled} onClick={() => void simple('ping')}>Ping</Button>
+        <Button disabled={disabled} onClick={() => void simple('info')}>Device info</Button>
+        <Button disabled={disabled} onClick={() => void simple('status')}>Device status</Button>
       </div>
-      <h5>Pairing</h5>
-      <p style={{ fontSize: 13 }}>
+      <h5 style={{ marginBottom: 6 }}>
+        Pairing{' '}
+        {confirmMode && (
+          <Pill tone={confirmMode === 'host' ? 'info' : 'warn'}>
+            {confirmMode === 'host' ? 'Studio confirmation' : 'strict: face-down hold'}
+          </Pill>
+        )}
+      </h5>
+      <p style={{ fontSize: 13, marginTop: 0 }}>
         {devicePub ? (
-          <>Device <code>{devicePub.slice(0, 16)}…</code> is {paired ? 'paired with Studio' : 'not paired with Studio'}.</>
+          <>Board <code>{devicePub.slice(0, 16)}…</code> is {paired ? <strong>paired with Studio</strong> : 'not paired with Studio'}.</>
         ) : (
-          'Read device info to identify the connected board.'
+          'Reading the board identity…'
         )}{' '}
         Studio has {pairings.length} stored pairing{pairings.length === 1 ? '' : 's'}.
       </p>
       {pairing ? (
-        <div style={{ background: '#0b1220', borderRadius: 6, padding: 12 }}>
-          <p>
-            Comparison code <strong style={{ fontSize: 20, letterSpacing: 2 }}>{pairing.code}</strong> (verified by Studio).
-            {pairing.confirmed
-              ? ' Physical confirmation received.'
-              : ` Place the board face down for ${(pairing.holdMs / 1000).toFixed(1)} s.`}
+        <div style={{ background: colors.inset, borderRadius: 6, padding: 12 }} data-testid="pairing-in-progress">
+          <p style={{ marginTop: 0 }}>
+            Comparison code <strong style={{ fontSize: 20, letterSpacing: 2 }}>{pairing.code}</strong>{' '}
+            <span style={{ color: colors.muted }}>(Studio checked it against the board)</span>
           </p>
-          <button type="button" disabled={disabled || !pairing.confirmed} onClick={() => void finishPairing()}>Finish pairing</button>{' '}
-          <button type="button" disabled={disabled} onClick={() => void cancelPairing()}>Cancel</button>
+          <p>
+            {pairing.confirm === 'host'
+              ? 'Confirm to pair this board with Studio. The confirmation only counts on this USB connection.'
+              : pairing.confirmed
+                ? 'Hold confirmed by the board.'
+                : `Place the board face down for ${(pairing.holdMs / 1000).toFixed(1)} s.`}
+          </p>
+          <Button tone="primary" disabled={disabled || !pairing.confirmed} onClick={() => void completePairing()} data-testid="pairing-confirm">
+            {pairing.confirm === 'host' ? 'Confirm pairing' : 'Finish pairing'}
+          </Button>{' '}
+          <Button disabled={disabled} onClick={() => void cancelPairing()}>Cancel</Button>
+        </div>
+      ) : reset && reset.confirm === 'face_down' ? (
+        <div style={{ background: colors.inset, borderRadius: 6, padding: 12 }}>
+          <p style={{ marginTop: 0 }}>Strict mode is on: hold the board face down for 5 seconds to confirm the reset.</p>
+          <Button disabled={disabled} onClick={() => void cancelPairing()}>Cancel reset</Button>
         </div>
       ) : (
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          <button type="button" disabled={disabled} onClick={() => void beginPairing()}>Pair this device</button>
-          <button type="button" disabled={disabled || !paired} onClick={unpair}>Unpair</button>
-          <button type="button" disabled={disabled} onClick={resetPairings}>Reset all device pairings…</button>
+          <Button tone="primary" disabled={disabled || paired} onClick={() => void startPairing()} data-testid="pair-start">
+            {paired ? 'Paired' : 'Pair this board'}
+          </Button>
+          <Button disabled={disabled || !paired} onClick={() => setDialog('unpair')}>Unpair…</Button>
+          <Button tone="danger" disabled={disabled} onClick={() => setDialog('reset')} data-testid="reset-pairings">Reset all board pairings…</Button>
         </div>
       )}
-      <h5>Streaming (requires pairing)</h5>
+      <h5 style={{ marginBottom: 6 }}>Streaming (requires pairing)</h5>
       <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
         <label>
           <input type="checkbox" checked={streamEnabled} onChange={(event) => setStreamEnabled(event.target.checked)} /> Stream IMU
@@ -270,11 +274,50 @@ export function DeviceCommands({ sink, connected }: { sink: CommandRecordSink; c
             ))}
           </select>
         </label>
-        <button type="button" disabled={disabled || !paired} onClick={applyStream}>Apply…</button>
+        <Button disabled={disabled || !paired} onClick={() => setDialog('stream')}>Apply…</Button>
       </div>
-      {status && <p role="status">{status}</p>}
-      {error && <p role="alert" style={{ color: '#ff8b8b', overflowWrap: 'anywhere' }}>{error}</p>}
-      {lastResult && <pre style={{ background: '#0b1220', padding: 8, whiteSpace: 'pre-wrap' }}>{lastResult}</pre>}
-    </section>
+      {status && <Notice tone="info">{status}</Notice>}
+      {error && <Notice tone="fail">{error}</Notice>}
+      {lastResult && <pre style={{ background: colors.inset, padding: 8, whiteSpace: 'pre-wrap', marginTop: 8 }}>{lastResult}</pre>}
+      <ConfirmDialog
+        open={dialog === 'reset'}
+        title="Reset all board pairings?"
+        tone="danger"
+        confirmLabel="Reset pairings"
+        onCancel={() => setDialog(null)}
+        onConfirm={() => {
+          setDialog(null);
+          void resetPairings();
+        }}
+      >
+        Every host paired with this board (including Studio) loses access and the board creates a new identity. This
+        confirmation counts only on this USB connection.
+        {confirmMode === 'face_down' && ' Strict mode is on, so you will also need to hold the board face down.'}
+      </ConfirmDialog>
+      <ConfirmDialog
+        open={dialog === 'unpair'}
+        title="Unpair Studio from this board?"
+        confirmLabel="Unpair"
+        onCancel={() => setDialog(null)}
+        onConfirm={() => {
+          setDialog(null);
+          void unpair();
+        }}
+      >
+        Studio removes its pairing from the board and forgets the key. You can pair again at any time.
+      </ConfirmDialog>
+      <ConfirmDialog
+        open={dialog === 'stream'}
+        title="Change streaming?"
+        confirmLabel="Apply"
+        onCancel={() => setDialog(null)}
+        onConfirm={() => {
+          setDialog(null);
+          void applyStream();
+        }}
+      >
+        Set board streaming to {streamEnabled ? `${streamRate} Hz` : 'off'}. This lasts until the board restarts.
+      </ConfirmDialog>
+    </Card>
   );
 }

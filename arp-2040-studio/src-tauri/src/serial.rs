@@ -13,9 +13,125 @@ const MAX_READ_BYTES: usize = 4096;
 pub struct SerialConnection {
     port: Mutex<Option<Box<dyn SerialPort>>>,
     decoder: Mutex<JsonlDecoder>,
+    /// Port name and baud rate of Studio's own connection, used to reopen it after a lease.
+    opened: Mutex<Option<(String, u32)>>,
+    /// Set while a background job (flash, validation) has taken over the board's port.
+    lease: Mutex<Option<String>>,
+}
+
+/// While alive, Studio's own connection is closed and the UI shows the port as busy.
+/// Dropping it reopens Studio's connection if Studio had one.
+pub struct PortLease<'a> {
+    connection: &'a SerialConnection,
+    reopen: Option<(String, u32)>,
+}
+
+impl PortLease<'_> {
+    /// The port Studio was connected to before the lease, if any.
+    pub fn previous_port(&self) -> Option<&str> {
+        self.reopen.as_ref().map(|(name, _)| name.as_str())
+    }
+}
+
+impl Drop for PortLease<'_> {
+    fn drop(&mut self) {
+        let wanted = self
+            .connection
+            .opened
+            .lock()
+            .map(|opened| opened.clone())
+            .unwrap_or(None);
+        if let (Some((name, baud)), Some(_)) = (self.reopen.take(), wanted) {
+            // The board may still be re-enumerating after a flash or reboot.
+            let deadline = std::time::Instant::now() + Duration::from_secs(20);
+            loop {
+                match open_port(&name, baud) {
+                    Ok(port) => {
+                        if let Ok(mut decoder) = self.connection.decoder.lock() {
+                            decoder.reset();
+                        }
+                        if let Ok(mut current) = self.connection.port.lock() {
+                            *current = Some(port);
+                        }
+                        break;
+                    }
+                    Err(_) if std::time::Instant::now() < deadline => {
+                        std::thread::sleep(Duration::from_millis(500));
+                    }
+                    Err(_) => {
+                        if let Ok(mut opened) = self.connection.opened.lock() {
+                            *opened = None;
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+        if let Ok(mut lease) = self.connection.lease.lock() {
+            *lease = None;
+        }
+    }
+}
+
+fn open_port(port_name: &str, baud_rate: u32) -> Result<Box<dyn SerialPort>, String> {
+    serialport::new(port_name, baud_rate)
+        // Native USB CDC devices may not stream until the host asserts DTR.
+        .dtr_on_open(true)
+        .timeout(READ_TIMEOUT)
+        .open()
+        .map_err(|error| describe_open_error(port_name, baud_rate, &error))
+}
+
+fn describe_open_error(port_name: &str, baud_rate: u32, error: &serialport::Error) -> String {
+    let text = error.to_string();
+    if text.to_ascii_lowercase().contains("access is denied")
+        || text.to_ascii_lowercase().contains("busy")
+    {
+        format!(
+            "{port_name} is in use by another program (for example a serial monitor or a script). \
+             Studio cannot take it over until that program lets go of it. ({text})"
+        )
+    } else {
+        format!("Could not open {port_name} at {baud_rate} baud: {text}")
+    }
 }
 
 impl SerialConnection {
+    /// Takes the port away from Studio's telemetry view for a background job.
+    pub fn lease(&self, reason: &str) -> Result<PortLease<'_>, String> {
+        let mut lease = self
+            .lease
+            .lock()
+            .map_err(|_| "Serial connection state is unavailable.".to_owned())?;
+        if let Some(current) = lease.as_ref() {
+            return Err(format!("The board's port is already in use by Studio: {current}."));
+        }
+        *lease = Some(reason.to_owned());
+        drop(lease);
+        let had_port = self
+            .port
+            .lock()
+            .map(|mut port| port.take().is_some())
+            .unwrap_or(false);
+        let reopen = if had_port {
+            self.opened.lock().map(|o| o.clone()).unwrap_or(None)
+        } else {
+            None
+        };
+        if had_port {
+            // Give Windows a moment to release the handle before the job reopens it.
+            std::thread::sleep(Duration::from_millis(250));
+        }
+        Ok(PortLease {
+            connection: self,
+            reopen,
+        })
+    }
+
+    pub fn lease_reason(&self) -> Option<String> {
+        self.lease.lock().ok().and_then(|lease| lease.clone())
+    }
+
     /// Writes one newline-terminated command line to the open device port.
     pub(crate) fn write_line(&self, line: &str) -> Result<(), String> {
         if line.contains('\n') || line.len() > crate::device_commands::MAX_COMMAND_LINE {
@@ -88,6 +204,9 @@ pub fn serial_open(
         return Err("Baud rate must be greater than zero.".to_owned());
     }
 
+    if let Some(reason) = state.lease_reason() {
+        return Err(format!("Studio is using the board's port right now ({reason}). It reconnects automatically when that finishes."));
+    }
     let mut current = state
         .port
         .lock()
@@ -96,12 +215,12 @@ pub fn serial_open(
         return Err("Disconnect the current serial port before selecting another.".to_owned());
     }
 
-    let port = serialport::new(&port_name, baud_rate)
-        // Native USB CDC devices may not stream until the host asserts DTR.
-        .dtr_on_open(true)
-        .timeout(READ_TIMEOUT)
-        .open()
-        .map_err(|error| format!("Could not open {port_name} at {baud_rate} baud: {error}"))?;
+    let port = open_port(&port_name, baud_rate)?;
+    *state
+        .opened
+        .lock()
+        .map_err(|_| "Serial connection state is unavailable.".to_owned())? =
+        Some((port_name.clone(), baud_rate));
     state
         .decoder
         .lock()
@@ -113,13 +232,20 @@ pub fn serial_open(
 
 #[tauri::command]
 pub fn serial_read(state: State<'_, SerialConnection>) -> Result<SerialReadBatch, String> {
+    if let Some(reason) = state.lease_reason() {
+        return Ok(SerialReadBatch {
+            suspended: Some(reason),
+            ..SerialReadBatch::default()
+        });
+    }
     let mut current = state
         .port
         .lock()
         .map_err(|_| "Serial connection state is unavailable.".to_owned())?;
-    let port = current
-        .as_mut()
-        .ok_or_else(|| "No serial port is connected.".to_owned())?;
+    let port = current.as_mut().ok_or_else(|| {
+        "No serial port is connected (Studio could not reopen it after the last board operation)."
+            .to_owned()
+    })?;
 
     let bytes_available = match port.bytes_to_read() {
         Ok(bytes_available) => bytes_available as usize,
@@ -177,6 +303,11 @@ pub fn serial_read(state: State<'_, SerialConnection>) -> Result<SerialReadBatch
 
 #[tauri::command]
 pub fn serial_close(state: State<'_, SerialConnection>) -> Result<(), String> {
+    // Also stops a running lease from reopening the port afterwards.
+    *state
+        .opened
+        .lock()
+        .map_err(|_| "Serial connection state is unavailable.".to_owned())? = None;
     let mut current = state
         .port
         .lock()
@@ -188,4 +319,42 @@ pub fn serial_close(state: State<'_, SerialConnection>) -> Result<(), String> {
         .map_err(|_| "Serial decoder state is unavailable.".to_owned())?
         .reset();
     Ok(())
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SerialStatus {
+    connected: bool,
+    port: Option<String>,
+    baud_rate: Option<u32>,
+    busy_reason: Option<String>,
+}
+
+#[tauri::command]
+pub fn serial_status(state: State<'_, SerialConnection>) -> SerialStatus {
+    let connected = state.port.lock().map(|p| p.is_some()).unwrap_or(false);
+    let opened = state.opened.lock().map(|o| o.clone()).unwrap_or(None);
+    SerialStatus {
+        connected,
+        port: opened.as_ref().map(|(name, _)| name.clone()),
+        baud_rate: opened.map(|(_, baud)| baud),
+        busy_reason: state.lease_reason(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lease_blocks_reads_and_a_second_lease() {
+        let connection = SerialConnection::default();
+        let lease = connection.lease("flashing firmware").unwrap();
+        assert_eq!(connection.lease_reason().as_deref(), Some("flashing firmware"));
+        assert!(connection.lease("validation").is_err());
+        assert!(lease.previous_port().is_none());
+        drop(lease);
+        assert!(connection.lease_reason().is_none());
+        assert!(connection.lease("validation").is_ok());
+    }
 }

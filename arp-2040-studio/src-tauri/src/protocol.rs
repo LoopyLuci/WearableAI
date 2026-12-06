@@ -50,11 +50,13 @@ pub enum DeviceRecord {
     },
 }
 
-const DEVICE_EVENTS: [&str; 4] = [
+const DEVICE_EVENTS: [&str; 6] = [
     "pair_confirmed",
     "pair_expired",
+    "pair_cancelled",
     "pairings_reset",
     "reset_expired",
+    "reset_cancelled",
 ];
 
 impl DeviceRecord {
@@ -110,6 +112,9 @@ pub struct SerialReadBatch {
     pub malformed_records: usize,
     pub bytes_read: usize,
     pub bytes_available: usize,
+    /// Set while a Studio job (flash, validation) is using the port; no records are read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub suspended: Option<String>,
 }
 
 #[derive(Default)]

@@ -2,9 +2,46 @@ import { useEffect, useState, useRef, useCallback } from 'react';
 import { invoke as tauriInvoke, isTauri } from '@tauri-apps/api/core';
 import { ComputeFabricJobs } from './ComputeFabricJobs';
 import { TransferDaemonPanel } from './TransferDaemonPanel';
-import { DeviceCommands, type CommandRecordSink, type EventRecord, type RespRecord } from './DeviceCommands';
+import { DeviceCommands, type EventRecord, type RespRecord } from './DeviceCommands';
+import { dispatchDeviceRecords } from './deviceChannel';
+import { FirmwarePanel } from './panels/FirmwarePanel';
+import { ValidationPanel } from './panels/ValidationPanel';
+import { ServicesPanel } from './panels/ServicesPanel';
+import { KindlePanel } from './panels/KindlePanel';
+import { DoctorPanel } from './panels/DoctorPanel';
+import { PairingSecurity } from './panels/PairingSecurity';
 
-type Tab = 'devices' | 'telemetry' | 'models' | 'build' | 'cli' | 'integrations' | 'protocols' | 'settings';
+type Tab =
+  | 'devices'
+  | 'firmware'
+  | 'validation'
+  | 'telemetry'
+  | 'models'
+  | 'integrations'
+  | 'services'
+  | 'kindle'
+  | 'build'
+  | 'cli'
+  | 'protocols'
+  | 'doctor'
+  | 'settings';
+
+const TABS: Array<[Tab, string]> = [
+  ['devices', 'Devices'],
+  ['firmware', 'Firmware'],
+  ['validation', 'Validation'],
+  ['telemetry', 'Telemetry'],
+  ['models', 'Models'],
+  ['integrations', 'Integrations'],
+  ['services', 'Services'],
+  ['kindle', 'Kindle'],
+  ['build', 'Build'],
+  ['cli', 'CLI'],
+  ['protocols', 'Protocols'],
+  ['doctor', 'Doctor'],
+  ['settings', 'Settings'],
+];
+const JOB_TABS: Tab[] = ['firmware', 'validation', 'services', 'kindle', 'doctor'];
 
 interface Device {
   id: string;
@@ -55,6 +92,14 @@ interface SerialReadBatch {
   malformedRecords: number;
   bytesRead: number;
   bytesAvailable: number;
+  suspended?: string;
+}
+
+interface SerialStatus {
+  connected: boolean;
+  port: string | null;
+  baudRate: number | null;
+  busyReason: string | null;
 }
 
 interface CliResult {
@@ -329,7 +374,9 @@ export default function App() {
   );
   const [telemetryHistory, setTelemetryHistory] = useState(loadTelemetryHistory);
   const [serialConnected, setSerialConnected] = useState(false);
-  const deviceCommandSink: CommandRecordSink = useRef(null);
+  const [serialSuspended, setSerialSuspended] = useState('');
+  const [autoConnect, setAutoConnect] = useState(() => localStorage.getItem('arp2040-auto-connect') !== 'false');
+  const [visited, setVisited] = useState<Set<Tab>>(() => new Set<Tab>(['devices']));
   const [serialError, setSerialError] = useState('');
   const [serialOutput, setSerialOutput] = useState('');
   const [serialReadPolls, setSerialReadPolls] = useState(0);
@@ -757,13 +804,18 @@ export default function App() {
     const readNext = async () => {
       try {
         const batch = await tauriInvoke<SerialReadBatch>('serial_read');
+        if (active) setSerialSuspended(batch.suspended ?? '');
+        if (active && batch.suspended) {
+          timer = window.setTimeout(readNext, 250);
+          return;
+        }
         if (active) setSerialReadPolls((current) => current + 1);
         if (active) setSerialBytesAvailable(batch.bytesAvailable);
         if (active && batch.bytesRead > 0) {
           setSerialBytesRead((current) => current + batch.bytesRead);
         }
         if (active && batch.records.length > 0) {
-          deviceCommandSink.current?.(batch.records);
+          dispatchDeviceRecords(batch.records);
           const samples = batch.records.filter((record): record is ImuRecord => record.type === 'imu');
           const capabilityRecords = batch.records.filter(
             (record): record is DeviceCapabilities => record.type === 'capabilities',
@@ -801,6 +853,57 @@ export default function App() {
     };
   }, [append, serialConnected]);
 
+  useEffect(() => {
+    localStorage.setItem('arp2040-auto-connect', String(autoConnect));
+  }, [autoConnect]);
+
+  useEffect(() => {
+    setVisited((current) => (current.has(tab) ? current : new Set(current).add(tab)));
+  }, [tab]);
+
+  // Connect to the board automatically whenever it is plugged in and Studio is not using the
+  // port for a background job.
+  useEffect(() => {
+    if (!tauriReady || !autoConnect || serialConnected) return;
+    let active = true;
+    let timer = 0;
+    const attempt = async () => {
+      try {
+        const status = await tauriInvoke<SerialStatus>('serial_status');
+        if (!active) return;
+        if (status.connected) {
+          setSerialConnected(true);
+          return;
+        }
+        if (!status.busyReason) {
+          const ports = await tauriInvoke<SerialPortOption[]>('serial_list_ports');
+          const board = ports.find((port) => port.usbVendorId === 0x2341 && port.usbProductId === 0x005e);
+          if (active && board) {
+            await tauriInvoke('serial_open', { portName: board.name, baudRate: 921600 });
+            if (!active) return;
+            setSerialPorts(ports);
+            setSerialPort(board.name);
+            setBaudRate('921600');
+            setSerialError('');
+            setImuSamples([]);
+            setDeviceCapabilities(null);
+            setSerialConnected(true);
+            append(`Connected to the board on ${board.name} automatically.`);
+            return;
+          }
+        }
+      } catch {
+        // The port may be held by another program; try again shortly.
+      }
+      if (active) timer = window.setTimeout(attempt, 2500);
+    };
+    void attempt();
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [append, autoConnect, serialConnected, tauriReady]);
+
   const startResize = (side: 'left' | 'right') => (e: React.MouseEvent) => {
     e.preventDefault();
     setResizing(side);
@@ -835,9 +938,9 @@ export default function App() {
       <header style={{ padding: '10px 14px', background: '#111827', color: '#f3f6fb', display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid #263244' }}>
         <div style={{ fontWeight: 600 }}>ARP-2040 Studio</div>
         <nav aria-label="Main navigation" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-          {(['devices', 'telemetry', 'models', 'build', 'cli', 'integrations', 'protocols', 'settings'] as Tab[]).map((t) => (
-            <button key={t} aria-current={tab === t ? 'page' : undefined} onClick={() => setTab(t)} style={{ background: tab === t ? '#1d4ed8' : '#1f2937', color: '#f8fafc', border: '1px solid #334155', padding: '7px 11px', cursor: 'pointer' }}>
-              {t}
+          {TABS.map(([t, label]) => (
+            <button key={t} data-tab={t} aria-current={tab === t ? 'page' : undefined} onClick={() => setTab(t)} style={{ background: tab === t ? '#1d4ed8' : '#1f2937', color: '#f8fafc', border: '1px solid #334155', borderRadius: 6, padding: '7px 11px', cursor: 'pointer' }}>
+              {label}
             </button>
           ))}
         </nav>
@@ -1006,6 +1109,23 @@ export default function App() {
               </div>
             </>
           )}
+          {JOB_TABS.includes(tab) && (
+            <>
+              <h4 style={{ marginTop: 0 }}>{TABS.find(([t]) => t === tab)?.[1]}</h4>
+              <p style={{ color: '#aab6c8', fontSize: 12 }}>
+                {{
+                  firmware: 'Back up, update and restore the board. Every write is verified and rolled back automatically if the board does not come back.',
+                  validation: 'Run the full hardware suite on the connected board, pairing included, and keep the results.',
+                  services: 'Start, stop and check ComputeFabric, TransferDaemon and ModelMistress; pair ComputeFabric nodes.',
+                  kindle: 'Prepare the Kindle for the OTG test, install MobileAgents and collect the report over ADB.',
+                  doctor: 'One click to check tools, the board, services and models, and repair what Studio can.',
+                }[tab as 'firmware']}
+              </p>
+              <p style={{ color: '#aab6c8', fontSize: 12 }}>
+                Board: {serialSuspended ? `in use by Studio (${serialSuspended})` : serialConnected ? `connected on ${serialPort}` : 'not connected'}
+              </p>
+            </>
+          )}
           {tab === 'settings' && (
             <>
               <h4 style={{ marginTop: 0 }}>Settings</h4>
@@ -1022,13 +1142,45 @@ export default function App() {
         />
 
         <main style={{ flex: 1, background: '#0b1020', color: '#e6edf6', padding: 16, overflow: 'auto', minWidth: 120 }}>
+          {serialSuspended && (
+            <div role="status" data-testid="serial-suspended" style={{ background: '#1e293b', border: '1px solid #f59e0b', borderRadius: 6, padding: '8px 12px', marginBottom: 12, fontSize: 13 }}>
+              Studio is using the board’s USB port for {serialSuspended}. Live telemetry resumes automatically when it finishes.
+            </div>
+          )}
+          {visited.has('firmware') && (
+            <div style={{ display: tab === 'firmware' ? 'block' : 'none' }}>
+              <FirmwarePanel projectPath={firmwareSourcePath} active={tab === 'firmware'} />
+            </div>
+          )}
+          {visited.has('validation') && (
+            <div style={{ display: tab === 'validation' ? 'block' : 'none' }}>
+              <ValidationPanel active={tab === 'validation'} />
+            </div>
+          )}
+          {visited.has('services') && (
+            <div style={{ display: tab === 'services' ? 'block' : 'none' }}>
+              <ServicesPanel active={tab === 'services'} computeFabricUrl={computeFabricUrl.trim()} />
+            </div>
+          )}
+          {visited.has('kindle') && (
+            <div style={{ display: tab === 'kindle' ? 'block' : 'none' }}>
+              <KindlePanel active={tab === 'kindle'} mobileAgentsPath={mobileAgentsPath} />
+            </div>
+          )}
+          {visited.has('doctor') && (
+            <div style={{ display: tab === 'doctor' ? 'block' : 'none' }}>
+              <DoctorPanel onNavigate={(t) => setTab(t as Tab)} />
+            </div>
+          )}
           {tab === 'devices' && (
             <div>
               <h3 style={{ marginTop: 0 }}>Device Manager</h3>
               <div style={{ color: '#aaa' }}>
                 {serialConnected
                   ? `Connected to ${serialPort} at ${baudRate} baud. ${serialReadPolls} reads, ${serialBytesRead} bytes received, ${serialBytesAvailable} currently buffered; validated device records are displayed as telemetry.`
-                  : 'Connect a USB serial device from the left panel. Bluetooth LE and Wi-Fi are unavailable until secure pairing and an authenticated firmware service are implemented.'}
+                  : serialSuspended
+                    ? 'Studio is using the board for a background job; the live view resumes automatically.'
+                    : 'Plug in the Nano RP2040 Connect; Studio connects to it automatically (or choose a port on the left). Bluetooth LE and Wi-Fi stay off.'}
               </div>
               {deviceCapabilities && (
                 <section aria-label="Device capabilities" style={{ marginTop: 16 }}>
@@ -1047,7 +1199,7 @@ export default function App() {
                 </section>
               )}
               {serialConnected && deviceCapabilities?.commands === 1 && (
-                <DeviceCommands sink={deviceCommandSink} connected={serialConnected} />
+                <DeviceCommands connected={serialConnected && !serialSuspended} />
               )}
               {serialConnected && deviceCapabilities && deviceCapabilities.commands === undefined && (
                 <p style={{ color: '#aab6c8' }}>This firmware does not advertise the command channel; device commands are unavailable.</p>
@@ -1731,6 +1883,16 @@ export default function App() {
                 Devices; project paths and the ComputeFabric endpoint are reused by their respective workflows. API
                 tokens are intentionally not stored here.
               </p>
+              <section aria-label="Connection" style={{ background: '#111827', border: '1px solid #263244', borderRadius: 8, padding: 16, maxWidth: 900, marginBottom: 12 }}>
+                <h4 style={{ marginTop: 0 }}>Connection</h4>
+                <label style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                  <input type="checkbox" checked={autoConnect} onChange={(event) => setAutoConnect(event.target.checked)} />
+                  Connect to the board automatically when it is plugged in
+                </label>
+              </section>
+              <div style={{ maxWidth: 900, marginBottom: 12 }}>
+                <PairingSecurity connected={serialConnected && !serialSuspended} onOpenFirmware={() => setTab('firmware')} />
+              </div>
               <section aria-label="Device preferences" style={{ background: '#111827', border: '1px solid #263244', borderRadius: 8, padding: 16, maxWidth: 900 }}>
                 <h4 style={{ marginTop: 0 }}>USB device and telemetry</h4>
                 <label htmlFor="settings-serial-port" style={{ display: 'block', marginBottom: 4 }}>Preferred serial port</label>
@@ -1847,7 +2009,13 @@ export default function App() {
           <div style={{ padding: 10, background: '#172033', fontWeight: 600 }}>Diagnostics log</div>
           <div ref={logRef} style={{ flex: 1, padding: 8, fontFamily: 'monospace', fontSize: 12, overflow: 'auto', whiteSpace: 'pre-wrap' }}>{log}</div>
           <div role="status" style={{ padding: 10, borderTop: '1px solid #263244', color: '#aab6c8', fontSize: 12 }}>
-            Device commands disabled: no authenticated command protocol is implemented.
+            {serialSuspended
+              ? `Board port in use by Studio: ${serialSuspended}.`
+              : serialConnected
+                ? `Board connected on ${serialPort}${deviceCapabilities?.commands === 1 ? '; command channel available (pairing is confirmed in Studio over USB).' : '.'}`
+                : autoConnect
+                  ? 'Waiting for the board; Studio connects automatically when it is plugged in.'
+                  : 'Board not connected.'}
           </div>
         </aside>
       </div>
