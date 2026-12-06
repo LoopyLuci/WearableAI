@@ -1,6 +1,6 @@
 # ADR 0002: Secure pairing and radio defaults (user-changeable)
 
-- **Status:** Accepted as **defaults**, 2026-12-04. These defaults were chosen without explicit product decisions from the owner, and the owner can change any of them.
+- **Status:** Accepted as **defaults**, 2026-12-04; out-of-band confirmation revised 2026-12-04 at the owner's request (firmware 0.3.0). These defaults were chosen without explicit product decisions from the owner, and the owner can change any of them.
 - **Context:** BLE and Wi-Fi must not be enabled without authenticated, encrypted pairing. The board has no display or button. The NINA-W102's WiFiNINA/ArduinoBLE stack provides no TLS server and no exposed LE Secure Connections bonding control.
 
 ## Defaults chosen
@@ -9,11 +9,11 @@
 |---|---|---|
 | Identity | Per-device X25519 keypair generated on the board; per-installation X25519 host keypair in Studio | ADR amendment and protocol `v` bump |
 | Key agreement | X25519 → BLAKE2b-256 KDF bound to both public keys | Same |
-| Out-of-band confirmation | Physical presence (face-down hold, 1.5 s) over USB, plus a 6-digit comparison code that Studio verifies. Radio clients with a screen must also compare the code | Firmware constants `PAIR_GESTURE_MS` / `FACE_DOWN_Z_G` |
+| Out-of-band confirmation | **Studio confirmation over USB** (default): the user confirms in Studio, and the board accepts it only over USB in the same USB session that requested it. **Strict mode** (opt-in, stored on the board) also requires the face-down hold (1.5 s). Studio always verifies the 6-digit comparison code. Radio clients with a screen must also compare the code | Settings → Board pairing security in Studio (`set_confirm_mode`, needs a pairing); Firmware → Clear device settings returns to the default; constants `PAIR_GESTURE_MS` / `FACE_DOWN_Z_G` |
 | Pairing channel | **USB only.** Pairing over a radio is not allowed | Requires an encrypted radio transport first |
 | Stored pairings | Device: up to 4, RAM only (cleared at power cycle) until a flash region is hardware-validated. Studio: app-data JSON | Enable flash persistence after validation; move Studio keys to OS key storage |
 | Revocation | `unpair` (authenticated), Studio "Forget" | n/a |
-| Recovery/reset | `reset_pairings` + 5 s face-down hold clears all pairings and rotates the device identity; a power cycle also clears them (volatile store) | Firmware constant `RESET_GESTURE_MS` |
+| Recovery/reset | `reset_pairings` + `reset_confirm` from Studio over USB (strict mode: 5 s face-down hold instead) clears all pairings and rotates the device identity; a power cycle also clears them (volatile store) | Firmware constant `RESET_GESTURE_MS` |
 | Radios | **Off by default.** The runtime firmware never initialises the NINA-W102 radio, and no command enables it | Future ADR once an encrypted transport exists |
 | Commands over radio (future) | Must use the same pairing key with AEAD (ChaCha20-Poly1305 from Monocypher) per frame, plus the challenge/MAC rules | Future ADR |
 
@@ -24,4 +24,5 @@ App-layer MAC authenticates commands, but telemetry and replies would still be p
 ## Consequences
 
 - Secure defaults are in place and tested on host (C++, Python, Rust) for the USB channel.
-- On the real board the RNG reports healthy and the on-board X25519/BLAKE2b comparison code matches the host's. The face-down gesture thresholds are not yet validated; that needs a person (see `command-protocol.md`).
+- On the real board the RNG reports healthy and the on-board X25519/BLAKE2b comparison code matches the host's. Studio-confirmed pairing, reset, strict-mode switching and its persistence were validated on the board on 2026-12-06 (57 of 57, see `command-protocol.md`).
+- Trade-off of the default: any program on the PC that can open the board's USB serial port can pair while the user is not looking. Strict mode removes that by requiring physical presence. The face-down thresholds themselves have not been exercised by a person yet; strict mode is opt-in.

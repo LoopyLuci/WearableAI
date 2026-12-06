@@ -1,10 +1,32 @@
 # WearableAI Implementation Handoff
 
-**Last updated:** 2026-12-04, about 6:00 PM ET (America/New_York)
+**Last updated:** 2026-12-06, about 6:05 PM ET (America/New_York)
 
 ## Status
 
-The requested backlog (items 0-7) was worked through in order, in small slices. Each slice was tested, committed, and pushed to `origin/main` with a normal push. What remains is mostly **user steps**: flashing and validating on hardware, running the Kindle OTG test, running TransferDaemon live, and deciding on a production board. `docs/PROJECT_AUDIT_AND_ROADMAP.md` remains the acceptance register, and `docs/PARITY_AND_PRODUCTION_READINESS.md` holds the current parity matrix and readiness plan.
+The requested backlog (items 0-7) was worked through in order, in small slices. Each slice was tested, committed, and pushed to `origin/main` with a normal push. Flashing and hardware validation are now done from Studio (see "GUI-only slice"). What remains is plugging in the Kindle for the OTG test, a TransferDaemon build decision, and choosing a production board. `docs/PROJECT_AUDIT_AND_ROADMAP.md` remains the acceptance register, and `docs/PARITY_AND_PRODUCTION_READINESS.md` holds the current parity matrix and readiness plan.
+
+## GUI-only slice (2026-12-06)
+
+Goal: everything is done from Studio, with nothing manual except plugging in hardware. Firmware 0.3.0 and the Studio panels were written on 2026-12-04 (left uncommitted) and finished, proven on the board through the GUI, and committed on 2026-12-06: `dfb1e62` (firmware 0.3.0) and `8cfd982` (Studio panels), plus this docs commit.
+
+Every flow below was driven in the release build through a temporary loopback WebView2 debugging session (CDP), then Studio was restarted normally.
+
+| Flow | Result on the real board (COM20) |
+|---|---|
+| Firmware → Back up now | 1 MB program-region backup saved (picotool cannot size the mbed image, so Studio saves the first 1 MB) |
+| Firmware → Restore (0.2.0 backup) | Backup taken, written and verified, board came back running 0.2.0 |
+| Firmware → Flash bundled 0.3.0 | Backup, write, verify, board came back on 0.3.0 |
+| Automatic restore | A test image reporting `0.3.0-restoretest` was flashed as "0.3.0": Studio detected the mismatch and restored the backup automatically; the board came back on 0.3.0. The test image is not kept. |
+| Validation tab, all options | **57 of 57 passed** (`arp-2040/tests/hardware/results/2026-12-06-studio-validation-0.3.0.json`). The first run found a test bug (the load check required more than 40 samples in about 1 s); it now loads the link for 2 s and checks the rate. |
+| Devices → Pair this board | Paired with Studio confirmation only (no gesture); 10 Hz applied and seen (100 ms cadence), back to 20 Hz; Unpair; Reset all board pairings (identity rotated) |
+| Settings → Board pairing security | Strict mode turned on and saved on the board; Firmware → Clear device settings returned it to Studio confirmation without the gesture |
+| Services | ComputeFabric node stopped and started (port 7878 closed, then listening; peers relinked). TransferDaemon stopped and started **without a UAC prompt** after the fix in this slice |
+| Integrations | ComputeFabric overview: node `shivati`, 4 peers linked |
+| Kindle | Panel loads; no ADB device is connected now |
+| Doctor → Check | 10 ok, 1 warning (TransferDaemon is an older build without the control hub) |
+
+Tests: Studio `cargo test` 71 passed, `npm run build` ok; `arp-2040` unit tests 24 passed and the host C++ tests pass; firmware builds and its image matches the bundled one (SHA-256 `7E1C9C85...45DD84E`).
 
 ## Outcome by item
 
@@ -12,10 +34,10 @@ The requested backlog (items 0-7) was worked through in order, in small slices. 
 |---|---|---|
 | 0a | Branch protection | Classic protection on `main`: 4 required contexts (test-dashboard, test-mcp-toolkit, test-arp2040-unit, test-arp2040-integration), strict, 1 approving review, admins not enforced. All 4 jobs still exist, so **nothing was changed**. Making build-studio, build-firmware or test-mcp-toolkit-windows required is the owner's choice. |
 | 0b | Model binaries rewritten | **Fixed** (`f275453`). The dashboard TinyML tests wrote to `arp-2040/models`. `ARP2040_MODELS_DIR` plus `arduino-dashboard/tests/conftest.py` now redirect them to a temp dir, and a regression test guards this. The committed binaries were restored. |
-| 1 | Device command channel | **Implemented, host-tested, flashed and hardware-validated except the face-down pairing steps (see "Hardware validation").** Spec: `arp-2040/docs/docs/command-protocol.md`. Decisions: ADR `docs/adr/0001`. Firmware 0.2.0, Studio Devices panel, MCP `device_query` (read-only), Python simulator, and shared vectors checked in C++, Python and Rust. |
+| 1 | Device command channel | **Implemented and validated end to end on the board through Studio (firmware 0.3.0, 57 of 57; see "GUI-only slice").** Spec: `arp-2040/docs/docs/command-protocol.md`. Decisions: ADR `docs/adr/0001`. Firmware 0.3.0, Studio Devices panel, MCP `device_query` (read-only), Python simulator, and shared vectors checked in C++, Python and Rust. |
 | 2 | ComputeFabric | **Implemented.** Typed echo/sleep single-task submit, plus cancel. Both prepare natively and need a single-use, 2-minute confirmation. Validated against the local `cfd` on `127.0.0.1:7878` (submit, then cancel of a running job `job-a242d011839bd6e9ab0c1c1cab`). |
 | 3 | Transferd | **Implemented against TransferDaemon's control hub, with mock-hub tests.** Contacts and safety numbers, `tdov2:` invites, removal, and send/cancel. Not run live: the daemon was not running (stale `control.json`). Transferd's GUI-node control remains a documented gap. See `docs/TRANSFERD_INTEGRATION.md`. |
-| 4 | Secure pairing defaults | ADR `docs/adr/0002` sets **user-changeable defaults**: per-device X25519 keys, physical-gesture out-of-band confirmation plus a verified 6-digit code, up to 4 RAM-only pairings, unpair, gesture-gated reset that rotates identity, and **radios off**. |
+| 4 | Secure pairing defaults | ADR `docs/adr/0002` sets **user-changeable defaults**: per-device X25519 keys, Studio confirmation over USB plus a verified 6-digit code (strict mode adds the face-down hold; revised for 0.3.0), up to 4 RAM-only pairings, unpair, Studio-confirmed reset that rotates identity, and **radios off**. |
 | 5 | Kindle OTG | Kindle on ADB (KFTRWI, API 28, USB host = true, dual-role port). Nothing is on OTG, and MobileAgents is not installed. **Prepared** `docs/KINDLE_OTG_TEST.md` and `arp-2040-studio/tools/kindle-otg-check.ps1` (read-only preflight/collect). |
 | 6-7 | Parity and production | `docs/PARITY_AND_PRODUCTION_READINESS.md`. Clear wins shipped: a firmware `lib_deps` fix (clean CI builds were broken by a bogus arduino-pico entry), an explicit host C++ test step in CI, and CI actions on Node 24 majors. The EOL board decision is open. |
 
@@ -78,10 +100,11 @@ The CI run for `08646d0` failed only in build-firmware: a clean install of the a
 
 ## Runtime state at handoff
 
-- Studio (release build, normal mode) is running and not connected to COM20. No Vite server is running.
-- The board runs firmware 0.2.0 at 20 Hz with no pairings (RAM only; a power cycle also clears them).
-- ModelMistress hub ``127.0.0.1:7871``: no models loaded. ComputeFabric ``cfd`` on ``127.0.0.1:7878``. TransferDaemon is not running.
-- Scratch, backups and flash images: ``C:\Users\limpi\wai-shots\``.
+- Studio (release build, normal mode, no debug port) is running and connected to the board on COM20; it reconnects automatically.
+- The board runs firmware 0.3.0 at 20 Hz, Studio confirmation mode (default), no pairings (RAM only). Studio keeps one stale stored pairing from an earlier board identity; it is harmless.
+- Studio's firmware backups: `%APPDATA%\com.luci.arp2040.studio\firmware\backups` (0.3.0, 0.2.0 and pre-0.2.0 images, plus the 16 MB pre-0.2.0 full flash). Job logs: `...\logs`. Validation reports: `...\validation`.
+- ModelMistress hub `127.0.0.1:7871`. ComputeFabric `cfd` on `127.0.0.1:7878` and its relay are running. TransferDaemon runs the older `Z:\Projects\TransferDaemon\bin\transferd.exe` (gRPC :50051, no control hub on :50060).
+- Scratch: `C:\Users\limpi\wai-shots\`.
 
 ## Worktree caution
 
@@ -89,14 +112,10 @@ The CI run for `08646d0` failed only in build-firmware: a clean install of the a
 
 ## Needs the user
 
-1. **Finish hardware validation (face-down pairing):** see "Hardware validation" above. Firmware 0.2.0 is already flashed.
-2. **Kindle OTG:** install MobileAgents on the Kindle, get a USB-C OTG adapter, and follow `docs/KINDLE_OTG_TEST.md`.
-3. **TransferDaemon live run:** start the daemon, then use Studio → Integrations → TransferDaemon (pairing between two machines).
-4. **Decisions:**
-   - The production board (EOL risk; candidates are in the parity doc).
-   - Whether to accept or adjust the ADR 0002 defaults.
-   - Whether to add the newer CI jobs as required checks.
-   - Whether to extend the Transferd GUI bridge (another repo).
+1. **Physical only:** connect the Kindle by USB (with USB debugging on) for the Kindle tab, and later move the board to the Kindle's OTG adapter and accept Android's USB permission prompt. Studio does the rest (install, ADB over Wi-Fi, report).
+2. **Decision, not physical:** the TransferDaemon task runs an older build without the control hub, so Studio's TransferDaemon panel cannot connect. A newer build is in `%LOCALAPPDATA%\transferdaemon\bin`. Pointing the `TransferDaemon_Daemon` task at it changes another project's deployment and needs administrator rights, so it was not done.
+3. **Decisions:** the production board (EOL risk), the ADR 0002 defaults (now Studio confirmation by default, strict mode opt-in), whether to add the newer CI jobs as required checks, and whether to extend the Transferd GUI bridge.
+4. Optional: a person can try strict mode's face-down hold once (Settings → strict mode, then pair); the thresholds have not been exercised by hand.
 
 ## Next engineering steps
 

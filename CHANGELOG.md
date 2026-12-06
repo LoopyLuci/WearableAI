@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Firmware 0.3.0: pairing and "reset all pairings" are confirmed in Studio over USB by default (no gesture), only in the USB session that made the request; strict mode (`set_confirm_mode`, stored in the last flash sector) also requires the face-down hold. New ops `reset_confirm` and `set_confirm_mode`; pairing ops are refused over non-USB transports.
+- Studio Firmware tab: back up, flash (bundled 0.3.0, local build or imported image), restore, clear device settings. Every write is backed up first, verified, and restored automatically if the board does not come back with the expected firmware. Verified on the board, including an automatic restore.
+- Studio Validation tab: the full 57-check command-channel suite on the board, including Studio-confirmed pairing, authenticated commands, replay, strict mode, unpair, reset and persistence across reboots. 57 of 57 passed on 2026-12-06 (`arp-2040/tests/hardware/results/2026-12-06-studio-validation-0.3.0.json`).
+- Studio Services tab (start/stop/restart ComputeFabric node and relay, and TransferDaemon), Kindle tab (ADB checks, MobileAgents install, ADB over Wi-Fi, report collection) and Doctor tab (checks and repairs). Settings → Board pairing security switches strict mode.
 - ARP-2040 Studio: native ModelMistress Models screen with an authenticated catalog, plan-gated load, confirmed unload, and bounded local text inference (host-side only, not on-device inference).
 - Studio: catalog age and elapsed refresh time on the Models screen.
 - Firmware 0.2.0: v1 device command channel on the USB JSONL stream (`resp`/`event` records, `capabilities.commands`). It has read-only `ping`/`info`/`status`; USB pairing via X25519 confirmed by holding the board face down; challenge+MAC-authenticated `set_stream` and `unpair`; and a physical-gesture `reset_pairings`. Pairings are RAM-only and radios stay off. See `arp-2040/docs/docs/command-protocol.md` and ADRs 0001/0002.
@@ -19,6 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Studio: TransferDaemon panel (Integrations) using the daemon's local control hub. It shows identity, contacts and transfers; supports contact pairing by public key with safety numbers, `tdov2:` overlay invites (create and accept), contact removal, and file send and cancel. Every change needs a single-use confirmation, and the hub token stays native. Gaps are recorded in `docs/TRANSFERD_INTEGRATION.md`.
 
 ### Changed
+- Studio starts and stops highest-privilege scheduled tasks (TransferDaemon) without elevation when Task Scheduler allows it, and asks for administrator approval only when Windows refuses.
+- `tests/hardware/validate_command_channel.py` covers firmware 0.2.0 only and refuses other versions; use Studio's Validation tab for 0.3.0.
 - CI: explicit command-protocol host test step (g++). `actions/checkout@v5`, `actions/setup-python@v6` and `actions/setup-node@v5` replace the deprecated Node 20 majors.
 - Firmware: replaced the minimal boot sketch with the read-only `arp2040-jsonl` v1 USB telemetry stream (hardware-verified on COM20); unimplemented audio/MLC/BLE paths now return NOT_READY instead of faking success; BLE advertising is disabled until pairing exists; wire header size corrected to 13 bytes.
 - Dashboard: binds to 127.0.0.1 by default, removed wildcard CORS, allows only loopback Host headers, and rejects cross-origin state-changing HTTP and WebSocket requests.

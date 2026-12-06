@@ -1,6 +1,6 @@
 # ARP-2040 command channel, version 1
 
-**Status:** Implemented in firmware 0.2.0, Studio, the host MCP server (read-only queries) and the Python simulator. Host-tested, and flashed and validated on a real board on 2026-12-04 **except the physical face-down pairing steps**, which still need a person (see "Hardware validation").
+**Status:** Implemented in firmware 0.3.0, Studio, the host MCP server (read-only queries) and the Python simulator. Host-tested, and flashed and validated end to end on a real board through Studio on 2026-12-06, including pairing, authenticated commands, reset and strict mode (see "Hardware validation").
 
 The command channel lets a host send commands to the Nano RP2040 Connect over the same USB CDC link that carries `arp2040-jsonl` v1 telemetry, without changing or interrupting the telemetry contract. The decision record is `docs/adr/0001-device-command-channel.md`, and the pairing defaults are in `docs/adr/0002-device-pairing-defaults.md`.
 
@@ -37,38 +37,41 @@ Error codes reuse `arp::ErrorCode` values:
 |---|---|---|
 | `bad_frame`, `line_too_long`, `unknown_op`, `bad_args` | -3 | Malformed or invalid request |
 | `bad_version` | -12 | Unsupported command protocol version |
+| `usb_required` | -9 | A pairing, reset or confirmation-mode operation arrived over a non-USB transport |
 | `not_paired`, `confirm_required`, `not_ready`, `rng_unavailable` | -1 | **NOT_READY**: valid request, but the device can't do it yet. The host should not retry blindly. |
-| `no_pending_pairing` | -4 | Invalid state |
+| `no_pending_pairing`, `no_pending_reset` | -4 | Invalid state (nothing pending, wrong request nonce, or requested in an earlier USB session) |
 | `stale_challenge` | -5 | Challenge missing, used or expired |
 | `busy` | -6 | Another pairing or reset is pending |
 | `unauthorized` | -9 | MAC or proof failed |
 | `too_many_pairings` | -11 | Pairing table full (4 hosts) |
 
-Events: `pair_confirmed`, `pair_expired`, `pairings_reset`, `reset_expired`.
+Events: `pair_confirmed`, `pair_expired`, `pair_cancelled`, `pairings_reset`, `reset_expired`.
 
 ## Operations
 
 | op | Auth | Effect |
 |---|---|---|
 | `ping` | none | `{uptime_ms}` |
-| `info` | none | Device, firmware, command version, ops, `device_pub`, paired host count, `pairing_persistence:"ram"`, `radios:"disabled"`, `rng` |
+| `info` | none | Device, firmware, command version, ops, `device_pub`, paired host count, `pairing_persistence:"ram"`, `confirm_mode` (`host` or `face_down`), `radios:"disabled"`, `rng` |
 | `status` | none | IMU/stream state, rate, sample and command counters, pending flags |
 | `challenge` | none | A single-use 16-byte `nonce`, valid for 30 s; each new challenge replaces the previous one |
-| `pair_begin` | none + physical | Starts pairing. Returns `device_pub`, a 6-digit `code`, `pair_nonce`, and `confirm:"face_down"`, `hold_ms`, `timeout_ms` |
-| `pair_confirm` | MAC with the derived key + physical gesture | Stores the pairing |
-| `pair_cancel` | none | Abandons a pending pairing |
+| `pair_begin` | none (USB only) | Starts pairing. Returns `device_pub`, a 6-digit `code`, `pair_nonce`, and `confirm` (`host` by default, `face_down` in strict mode), `hold_ms`, `timeout_ms` |
+| `pair_confirm` | MAC with the derived key, same USB session; in strict mode also the face-down hold | Stores the pairing |
+| `pair_cancel` | none | Abandons a pending pairing or reset |
 | `set_stream` | paired + challenge + MAC | `enabled` and `rate_hz` (5, 10, 20 or 50). Volatile: reverts at reset |
 | `unpair` | paired + challenge + MAC | Revokes the calling host's pairing |
-| `reset_pairings` | physical gesture | After a 5 s face-down hold, clears all pairings and rotates the device identity |
+| `reset_pairings` | none (USB only) | Requests a reset. Returns `confirm`, a single-use `reset_nonce`, `hold_ms`, `timeout_ms` |
+| `reset_confirm` | `reset_nonce`, same USB session; refused in strict mode | Clears all pairings and rotates the device identity. In strict mode only the 5 s face-down hold completes the reset |
+| `set_confirm_mode` | paired + challenge + MAC (USB only) | `mode`: `host` or `face_down`. Stored in the last flash sector; returns `confirm_mode` and `persisted` |
 
 ## Authentication
 
 - **Identity:** at boot the device generates an X25519 keypair. The entropy comes from the RP2040 ring oscillator (Von Neumann-debiased, with a bounded number of reads) mixed with BLAKE2b. If the entropy health check fails, `info.rng` reports `unavailable` and pairing fails closed. Studio keeps one X25519 host identity per installation.
 - **Key agreement:** `K = BLAKE2b-256(key = X25519(shared), "arp2040-pair-v1" ‖ host_pub ‖ device_pub)`. Low-order (all-zero shared) keys are refused.
-- **Comparison code:** `BLAKE2b-256("arp2040-pair-code-v1" ‖ host_pub ‖ device_pub)[0..4]` as a big-endian integer mod 10^6, shown with 6 digits. Studio recomputes it and aborts if it doesn't match the device's value. The board has no display, so over USB the out-of-band confirmation is physical: the board must be held face down (accelerometer Z ≤ -0.8 g) for 1.5 s while the request is pending. Future radio clients with a display compare the code instead.
+- **Comparison code:** `BLAKE2b-256("arp2040-pair-code-v1" ‖ host_pub ‖ device_pub)[0..4]` as a big-endian integer mod 10^6, shown with 6 digits. Studio recomputes it and aborts if it doesn't match the device's value. Confirmation (firmware 0.3.0, ADR 0002 revised 2026-12-04): by default (`confirm_mode:"host"`) the user confirms in Studio and Studio sends `pair_confirm`. The board accepts it only over USB and only in the USB session (CDC DTR connection) that sent `pair_begin`; a disconnect cancels pending pairings and resets. In strict mode (`face_down`) the board must also be held face down (accelerometer Z ≤ -0.8 g for 1.5 s; 5 s for a reset). Future radio clients with a display compare the code instead.
 - **Command MAC:** the `mac` member must be the final member, written exactly as `,"mac":"<64 lowercase hex>"}`. `mac = BLAKE2b-256(key = K, "arp2040-cmd-v1\n" ‖ prefix)`, where `prefix` is every byte of the line before `,"mac":"`. Verification is byte-exact, so no JSON canonicalization is needed. Comparisons run in constant time.
 - **Replay protection:** an authenticated command must carry the current challenge nonce. The nonce is consumed before the MAC is checked (one attempt per challenge) and expires after 30 s. `pair_confirm` instead uses the single-use `pair_nonce`. A bad proof abandons the pending pairing.
-- **Persistence:** device pairings are held **in RAM only** in v1, and a power cycle clears them. Writing flash needs hardware validation of a reserved flash region first. Studio stores its host identity and pairing keys as JSON in its app data folder; protecting them with OS key storage (DPAPI/Keychain/libsecret) is a follow-up.
+- **Persistence:** device pairings are held **in RAM only** in v1, and a power cycle clears them. Only the confirmation mode is stored, in a checksummed record in the last 4 KB flash sector (`0x10FFF000`), far above any firmware image. Studio's Firmware → Clear device settings erases that sector from the bootloader, which returns the board to Studio confirmation without the gesture. Studio stores its host identity and pairing keys as JSON in its app data folder; protecting them with OS key storage (DPAPI/Keychain/libsecret) is a follow-up.
 
 ## Implementations and tests
 
@@ -79,25 +82,38 @@ Events: `pair_confirmed`, `pair_expired`, `pairings_reset`, `reset_expired`.
 | Simulator and reference | `arp-2040/host-tools/device-emulator/command_protocol.py` | `tests/unit/test_command_protocol.py` |
 | Shared vectors | `arp-2040/tests/vectors/command_protocol_v1.json` | Checked by C++, Python and Rust |
 | Studio backend | `arp-2040-studio/src-tauri/src/device_commands.rs`, `protocol.rs`, `serial.rs` | `cargo test` |
-| Studio UI | `arp-2040-studio/src/DeviceCommands.tsx` (Devices tab, shown only when `commands:1` is advertised) | `npm run build`; needs a GUI check with hardware |
+| Studio UI | `arp-2040-studio/src/DeviceCommands.tsx` (Devices tab, shown only when `commands:1` is advertised); Settings → Board pairing security (`panels/PairingSecurity.tsx`) | `npm run build`; GUI-checked on hardware 2026-12-06 |
+| Studio hardware validation | `arp-2040-studio/src-tauri/src/validation.rs`, Validation tab | `cargo test`; 57 of 57 on the board |
+| Studio firmware tools | `arp-2040-studio/src-tauri/src/firmware.rs`, Firmware tab (backup, flash, restore, automatic restore, clear settings) | `cargo test`; GUI-checked on hardware |
 | MCP | `arp-2040-studio/tools/mcp-server`: `device_query` (ping, info or status only) | `cargo test` with a fake serial device |
 
 Crypto libraries: Monocypher 4.0.2 (vendored, CC0/BSD-2) in firmware; `x25519-dalek` and `blake2` in Studio; `cryptography` and `hashlib` in Python.
 
 ## Hardware validation
 
-**Done 2026-12-04** (Nano RP2040 Connect on COM20, firmware 0.2.0 built from `4e51cbd`, flashed with `picotool load -v -x`, flash verified): 27 of 27 checks passed in Phase A, which needs no physical action. These cover 20 Hz telemetry with no gaps, `capabilities.commands:1`, ping/info/status/challenge, every unpaired rejection (`not_paired`, `unauthorized`, `no_pending_pairing`, `confirm_required`, `busy`, `bad_version`, `unknown_op`, `bad_frame`, `bad_args`, `line_too_long`), the on-board X25519/BLAKE2b comparison code matching the host's, and 40 interleaved commands with zero telemetry gaps. The report is `arp-2040/tests/hardware/results/2026-12-04-phase-a.json`. Studio's Devices tab was also checked against the board (read-only queries).
+**Firmware 0.3.0, 2026-12-06 (about 5:52 PM ET), through Studio's Validation tab:** 57 of 57 checks passed on the Nano RP2040 Connect on COM20, with no physical action. The report is `arp-2040/tests/hardware/results/2026-12-06-studio-validation-0.3.0.json`. Groups:
 
-**Still needs a person** (Phase B): pairing needs the board held face down (az at or below -0.8 g for 1.5 s). Close any program that has COM20 open (including a connected Studio Devices tab), then run from `arp-2040`:
+| Group | Checks |
+|---|---|
+| Telemetry and read-only commands | 7 (20.0 Hz, 0 gaps; `commands:1`; ping/info/status/challenge; default `confirm_mode:"host"`) |
+| Rejections without a pairing | 7 (`not_paired`, `unauthorized`, -4 for nothing pending, stream unchanged) |
+| Malformed input | 5 (`bad_version`, `unknown_op` not echoed, `bad_frame`, `bad_args`, `line_too_long`) |
+| Pairing request handling | 7 (device code equals Studio's X25519/BLAKE2b result, `busy`, cancel, wrong key abandons) |
+| Telemetry under command load | 3 (about 1,400 commands over 2 s: 50 samples at 20.0 Hz, 0 gaps, 0 bad lines) |
+| Gesture-free pairing and authenticated commands | 10 (Studio-confirmed pairing, `set_stream` 10 Hz and cadence, replay rejected, invalid rate, off, back to 20 Hz) |
+| Strict mode switch | 7 (stored in flash; `pair_begin` asks for the hold; Studio confirmation and `reset_confirm` refused; switched back) |
+| Unpair | 2 |
+| Reset all pairings (Studio-confirmed) | 6 (wrong nonce refused, identity rotates, old key rejected) |
+| Strict mode persists across reboots; Studio can clear it | 3 |
 
-```powershell
-python tests/hardware/validate_command_channel.py --port COM20 --pair            # pairing, set_stream, replay, unpair
-python tests/hardware/validate_command_channel.py --port COM20 --pair --reset    # also the 5 s reset hold
-```
+The same day the Firmware tab backed up the board, restored the 0.2.0 backup, flashed 0.3.0 again, and **restored automatically** when a test image that reported the wrong version was flashed (all verified on the board). The Devices tab paired without the gesture, changed the rate to 10 Hz and back, unpaired and reset pairings. Settings turned strict mode on, and Firmware → Clear device settings turned it off without the gesture.
 
-The script prints the code and says when to flip the board face down (you have 60 s). Alternatively use Studio: Devices, open COM20, **Pair this device**, compare the code, hold the board face down, **Finish pairing**, then change the rate and unpair.
+Earlier: firmware 0.2.0 on 2026-12-04, 27 of 27 no-gesture checks with `tests/hardware/validate_command_channel.py` (that script covers 0.2.0 only and refuses other versions).
 
 ### Restore the previous firmware
+
+Use Studio → Firmware → Backups → **Restore…**. Studio keeps every backup in `%APPDATA%\com.luci.arp2040.studio\firmware\backups`, takes a fresh backup before every write, and restores it automatically if the new image does not come back. The manual commands below still work without Studio.
+
 
 The pre-0.2.0 image is `C:\Users\limpi\wai-shots\firmware-before-commands.bin` (117,840 bytes, SHA-256 `9E517A6A2E6A8725B2F1C586829B6AD8C77AE3C84CFB804A7D78D9A4CC917BA7`; it matched the board's flash byte for byte before flashing). A full 16 MB image of the flash is `flash-full-before-0.2.0.bin` in the same folder (SHA-256 `BAFFD763C74B35A77B5EEAA9AE2F3A7767F63F94106771CB438D67A485E959EA`).
 
