@@ -10,6 +10,7 @@ mod kindle;
 mod protocol;
 mod serial;
 mod services;
+mod service_binary;
 mod tools;
 mod transferdaemon;
 mod validation;
@@ -69,6 +70,8 @@ pub fn run() {
             crate::validation::validation_results,
             crate::services::services_status,
             crate::services::services_control,
+            crate::service_binary::services_transferdaemon_binary,
+            crate::service_binary::services_switch_binary,
             crate::kindle::kindle_status,
             crate::kindle::kindle_find_apks,
             crate::kindle::kindle_install,

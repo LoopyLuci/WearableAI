@@ -1,6 +1,7 @@
 //! Start, stop and check the local services WearableAI works with (ComputeFabric node and relay,
 //! TransferDaemon, ModelMistress) from Studio. Services are found through their Windows scheduled
-//! tasks and their loopback ports; nothing here edits a task definition or another project's files.
+//! tasks and their loopback ports. TransferDaemon's scheduled task can be pointed at a newer
+//! binary (with a task-XML backup and a revert) after administrator approval; binaries and data are not overwritten.
 
 use crate::board::quiet_command;
 use crate::jobs::{self, JobHandle};
@@ -93,7 +94,7 @@ pub fn port_open(port: u16) -> bool {
     TcpStream::connect_timeout(&addr, Duration::from_millis(300)).is_ok()
 }
 
-fn powershell() -> PathBuf {
+pub(crate) fn powershell() -> PathBuf {
     if cfg!(windows) {
         let system = std::env::var_os("SystemRoot").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
         let path = system.join(r"System32\WindowsPowerShell\v1.0\powershell.exe");
@@ -198,7 +199,7 @@ fn transferdaemon_notes(status: &mut ServiceStatus) {
     let hub = status.ports.iter().any(|p| p.port == 50060 && p.open);
     if grpc && !hub {
         status.notes.push(
-            "The running TransferDaemon answers on gRPC but has no control hub. It is an older build than the one in %LOCALAPPDATA%\\transferdaemon\\bin; the TransferDaemon panel needs a build with the control hub.".into(),
+            "The running TransferDaemon answers on gRPC but has no control hub (an older build). Use Services → TransferDaemon → Use newer build to point the scheduled task at the build in %LOCALAPPDATA%\\transferdaemon\\bin, which has the hub. The current binary and its data are left in place.".into(),
         );
     }
 }

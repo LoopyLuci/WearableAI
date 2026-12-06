@@ -1,6 +1,7 @@
 // Services: status, start, stop and restart for the local services, plus ComputeFabric pairing.
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
+import { open as openDialog } from '@tauri-apps/plugin-dialog';
 import { JobView, useJob } from '../jobs';
 import { Button, Card, ConfirmDialog, Notice, PanelHeader, Pill, colors, type PillTone } from '../ui';
 
@@ -57,7 +58,7 @@ export function ServicesPanel({ active, computeFabricUrl }: { active: boolean; c
     <div>
       <PanelHeader
         title="Services"
-        subtitle="The local services WearableAI works with, found automatically through their Windows scheduled tasks and ports. Starting or stopping a task that runs with administrator rights asks Windows for approval."
+        subtitle="The local services WearableAI works with, found automatically through their Windows scheduled tasks and ports. Starting or stopping a task that runs with administrator rights asks Windows for approval. TransferDaemon can also be pointed at a newer build (or reverted) the same way."
         actions={<Button disabled={loading} onClick={() => void refresh()}>{loading ? 'Checking…' : 'Refresh'}</Button>}
       />
       {error && <Notice tone="fail">{error}</Notice>}
@@ -102,6 +103,9 @@ export function ServicesPanel({ active, computeFabricUrl }: { active: boolean; c
           {service.notes.map((note, i) => (
             <Notice key={i} tone="muted">{note}</Notice>
           ))}
+          {service.id === 'transferdaemon' && (
+            <TransferDaemonBinary active={active} disabled={job.running} onChanged={() => void refresh()} startJob={job.start} />
+          )}
         </Card>
       ))}
       <ComputeFabricPairing baseUrl={computeFabricUrl} active={active} />
@@ -119,6 +123,147 @@ export function ServicesPanel({ active, computeFabricUrl }: { active: boolean; c
       >
         Anything using {pendingStop?.service.name} is interrupted until it runs again.
         {pendingStop?.service.needsElevation && ' If Windows refuses without administrator rights, it asks for approval.'}
+      </ConfirmDialog>
+    </div>
+  );
+}
+
+
+interface BinaryInfo {
+  path: string;
+  exists: boolean;
+  size: number;
+  sha256: string | null;
+  hasControlHub: boolean;
+  label: string;
+}
+
+interface BinaryPlan {
+  taskName: string;
+  taskFound: boolean;
+  current: BinaryInfo | null;
+  recommended: BinaryInfo | null;
+  previous: { execute: string; backupXml: string; switchedTo: string } | null;
+  alreadyOnRecommended: boolean;
+  canUseRecommended: boolean;
+  canRevert: boolean;
+  notes: string[];
+}
+
+function formatSize(size: number): string {
+  if (size < 1024) return `${size} bytes`;
+  return `${(size / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function TransferDaemonBinary({
+  active,
+  disabled,
+  onChanged,
+  startJob,
+}: {
+  active: boolean;
+  disabled: boolean;
+  onChanged: () => void;
+  startJob: (command: string, payload: Record<string, unknown>) => Promise<unknown> | void;
+}) {
+  const [plan, setPlan] = useState<BinaryPlan | null>(null);
+  const [error, setError] = useState('');
+  const [pending, setPending] = useState<{ title: string; summary: string; args: { path?: string; revert?: boolean }; confirm: string } | null>(null);
+
+  const load = useCallback(async () => {
+    setError('');
+    try {
+      setPlan(await invoke<BinaryPlan>('services_transferdaemon_binary'));
+    } catch (err) {
+      setError(String(err));
+    }
+  }, []);
+
+  useEffect(() => {
+    if (active) void load();
+  }, [active, load]);
+
+  const wasDisabled = useRef(false);
+  useEffect(() => {
+    if (wasDisabled.current && !disabled) {
+      void load();
+      onChanged();
+    }
+    wasDisabled.current = disabled;
+  }, [disabled, load, onChanged]);
+
+  const choose = async () => {
+    const selected = await openDialog({ title: 'Choose a TransferDaemon binary', filters: [{ name: 'Executable', extensions: ['exe'] }], multiple: false });
+    if (typeof selected !== 'string' || !selected) return;
+    setPending({
+      title: 'Use this TransferDaemon binary?',
+      confirm: 'Use this binary',
+      args: { path: selected, revert: false },
+      summary: `Studio will point the TransferDaemon_Daemon scheduled task at ${selected}. The task is stopped and started. Windows will ask for administrator approval. The current binary and TransferDaemon's data are left in place, and the current task definition is saved so you can revert.`,
+    });
+  };
+
+  return (
+    <div style={{ marginTop: 12, paddingTop: 10, borderTop: `1px solid ${colors.inset}` }}>
+      <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 6 }}>Binary used by the scheduled task</div>
+      {plan?.current && (
+        <div style={{ fontSize: 13, overflowWrap: 'anywhere' }}>
+          Current: {plan.current.path}
+          {plan.current.exists ? ` (${formatSize(plan.current.size)}${plan.current.hasControlHub ? ', control hub' : ', no control hub'})` : ' (missing)'}
+        </div>
+      )}
+      {plan?.recommended && (
+        <div style={{ fontSize: 13, color: colors.muted, overflowWrap: 'anywhere', marginTop: 4 }}>
+          Newer build: {plan.recommended.path}
+          {plan.recommended.exists ? ` (${formatSize(plan.recommended.size)}${plan.recommended.hasControlHub ? ', control hub' : ''})` : ''}
+        </div>
+      )}
+      {plan?.previous && (
+        <div style={{ fontSize: 12, color: colors.muted, overflowWrap: 'anywhere', marginTop: 4 }}>
+          Revert would restore {plan.previous.execute} from {plan.previous.backupXml}
+        </div>
+      )}
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
+        <Button
+          tone="primary"
+          data-testid="td-use-newer"
+          disabled={disabled || !plan?.canUseRecommended}
+          onClick={() => plan?.recommended && setPending({
+            title: 'Use the newer TransferDaemon build?',
+            confirm: 'Use newer build',
+            args: { path: plan.recommended.path, revert: false },
+            summary: `Studio will point the TransferDaemon_Daemon scheduled task at ${plan.recommended.path}. The task is stopped and started. Windows will ask for administrator approval — approve that prompt. The current binary and TransferDaemon's data are left in place. The current task definition is saved so you can revert.`,
+          })}
+        >
+          Use newer build
+        </Button>
+        <Button disabled={disabled} data-testid="td-choose-binary" onClick={() => void choose()}>Choose a binary…</Button>
+        <Button
+          data-testid="td-revert"
+          disabled={disabled || !plan?.canRevert}
+          onClick={() => plan?.previous && setPending({
+            title: 'Revert TransferDaemon to the previous binary?',
+            confirm: 'Revert',
+            args: { revert: true },
+            summary: `Studio will restore the previous task definition (${plan.previous.execute}) from its XML backup. Windows will ask for administrator approval. The newer binary and TransferDaemon's data are left in place.`,
+          })}
+        >
+          Revert to previous
+        </Button>
+      </div>
+      {error && <Notice tone="fail">{error}</Notice>}
+      <ConfirmDialog
+        open={!!pending}
+        title={pending?.title ?? ''}
+        confirmLabel={pending?.confirm}
+        onCancel={() => setPending(null)}
+        onConfirm={() => {
+          const p = pending;
+          setPending(null);
+          if (p) void startJob('services_switch_binary', { args: p.args });
+        }}
+      >
+        {pending?.summary}
       </ConfirmDialog>
     </div>
   );
