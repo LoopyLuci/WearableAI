@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Studio Services tab: "Use newer build" / "Choose a binary…" / "Revert to previous" for the TransferDaemon scheduled task. Studio exports the current task XML first, asks Windows for administrator approval, points the task at the chosen transferd.exe (the recommended one is %LOCALAPPDATA%\transferdaemon\bin), and leaves the previous binary and data in place. Revert restores the backed-up task definition.
 - Firmware 0.3.0: pairing and "reset all pairings" are confirmed in Studio over USB by default (no gesture), only in the USB session that made the request; strict mode (`set_confirm_mode`, stored in the last flash sector) also requires the face-down hold. New ops `reset_confirm` and `set_confirm_mode`; pairing ops are refused over non-USB transports.
 - Studio Firmware tab: back up, flash (bundled 0.3.0, local build or imported image), restore, clear device settings. Every write is backed up first, verified, and restored automatically if the board does not come back with the expected firmware. Verified on the board, including an automatic restore.
 - Studio Validation tab: the full 57-check command-channel suite on the board, including Studio-confirmed pairing, authenticated commands, replay, strict mode, unpair, reset and persistence across reboots. 57 of 57 passed on 2026-12-06 (`arp-2040/tests/hardware/results/2026-12-06-studio-validation-0.3.0.json`).
@@ -23,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Studio: TransferDaemon panel (Integrations) using the daemon's local control hub. It shows identity, contacts and transfers; supports contact pairing by public key with safety numbers, `tdov2:` overlay invites (create and accept), contact removal, and file send and cancel. Every change needs a single-use confirmation, and the hub token stays native. Gaps are recorded in `docs/TRANSFERD_INTEGRATION.md`.
 
 ### Changed
+- The TransferDaemon_Daemon scheduled task on this machine now runs the newer build in %LOCALAPPDATA%\transferdaemon\bin (control hub on :50060). The previous executable at Z:\Projects\TransferDaemon\bin\transferd.exe was not deleted. Task XML backups: %APPDATA%\com.luci.arp2040.studio\services\task-backups and C:\Users\limpi\wai-shots\transferdaemon-task\TransferDaemon_Daemon.before.xml.
 - Studio starts and stops highest-privilege scheduled tasks (TransferDaemon) without elevation when Task Scheduler allows it, and asks for administrator approval only when Windows refuses.
 - `tests/hardware/validate_command_channel.py` covers firmware 0.2.0 only and refuses other versions; use Studio's Validation tab for 0.3.0.
 - CI: explicit command-protocol host test step (g++). `actions/checkout@v5`, `actions/setup-python@v6` and `actions/setup-node@v5` replace the deprecated Node 20 majors.

@@ -1,10 +1,21 @@
 # WearableAI Implementation Handoff
 
-**Last updated:** 2026-12-06, about 6:05 PM ET (America/New_York)
+**Last updated:** 2026-12-06, about 6:25 PM ET (America/New_York)
 
 ## Status
 
-The requested backlog (items 0-7) was worked through in order, in small slices. Each slice was tested, committed, and pushed to `origin/main` with a normal push. Flashing and hardware validation are now done from Studio (see "GUI-only slice"). What remains is plugging in the Kindle for the OTG test, a TransferDaemon build decision, and choosing a production board. `docs/PROJECT_AUDIT_AND_ROADMAP.md` remains the acceptance register, and `docs/PARITY_AND_PRODUCTION_READINESS.md` holds the current parity matrix and readiness plan.
+The requested backlog (items 0-7) was worked through in order, in small slices. Each slice was tested, committed, and pushed to `origin/main` with a normal push. Flashing and hardware validation are now done from Studio (see "GUI-only slice"). What remains is plugging in the Kindle for the OTG test, and choosing a production board. `docs/PROJECT_AUDIT_AND_ROADMAP.md` remains the acceptance register, and `docs/PARITY_AND_PRODUCTION_READINESS.md` holds the current parity matrix and readiness plan.
+
+## TransferDaemon task switch (2026-12-06, about 6:16 PM ET)
+
+The user approved pointing the `TransferDaemon_Daemon` scheduled task at the newer build in `%LOCALAPPDATA%\transferdaemon\bin\transferd.exe`.
+
+- **Backup (before the change):** `C:\Users\limpi\wai-shots\transferdaemon-task\TransferDaemon_Daemon.before.xml`, and Studio's copy at `%APPDATA%\com.luci.arp2040.studio\services\task-backups\TransferDaemon_Daemon.1796598993324.xml`. Both record the previous action: `Z:\Projects\TransferDaemon\bin\transferd.exe` with that working directory.
+- **Compatibility:** the newer binary (SHA-256 `B14CEDFC…194B06E`, 10,469,376 bytes, 21 Oct 2026) contains the control hub and uses the existing `%LOCALAPPDATA%\transferdaemon` data directory. The previous binary (SHA-256 `F4D7F418…828944`, 3,764,224 bytes, 16 May 2026) was left in place and its hash is unchanged. `user_data.enc` was not written (still 12,402 bytes, 9 Nov 2026).
+- **How:** Studio → Services → TransferDaemon → **Use newer build**, confirmed in the dialog, then the Windows UAC prompt (approved). The job's result file was not captured, so the UI first said the switch failed; the task had already been updated and both :50051 and :50060 were listening. That reporting hole is fixed (the job now also treats "task already on the target and the hub is listening" as success).
+- **After:** TransferDaemon is `running` (both ports). Integrations → TransferDaemon connected (identity, 1 contact "Server", existing transfers listed; no files were sent, and the real contact was not removed). Doctor: **11 ok**, the previous TransferDaemon warning is gone.
+- **Revert:** Services → TransferDaemon → **Revert to previous** (UAC again), or `Register-ScheduledTask -TaskName TransferDaemon_Daemon -Xml (Get-Content -Raw <backup.xml>) -Force` then start the task. Do not delete the new binary when reverting.
+- **Note:** inspecting the new binary with `--help` actually starts it (there is no help flag). A brief launch while the old daemon still held :50051 rewrote `control.json`, `daemon_token` and `user_data.phrase` (298 → 300 bytes) at 6:10 PM ET; `user_data.enc` was untouched and the old process kept running until the approved switch replaced it.
 
 ## GUI-only slice (2026-12-06)
 
@@ -103,7 +114,7 @@ The CI run for `08646d0` failed only in build-firmware: a clean install of the a
 - Studio (release build, normal mode, no debug port) is running and connected to the board on COM20; it reconnects automatically.
 - The board runs firmware 0.3.0 at 20 Hz, Studio confirmation mode (default), no pairings (RAM only). Studio keeps one stale stored pairing from an earlier board identity; it is harmless.
 - Studio's firmware backups: `%APPDATA%\com.luci.arp2040.studio\firmware\backups` (0.3.0, 0.2.0 and pre-0.2.0 images, plus the 16 MB pre-0.2.0 full flash). Job logs: `...\logs`. Validation reports: `...\validation`.
-- ModelMistress hub `127.0.0.1:7871`. ComputeFabric `cfd` on `127.0.0.1:7878` and its relay are running. TransferDaemon runs the older `Z:\Projects\TransferDaemon\bin\transferd.exe` (gRPC :50051, no control hub on :50060).
+- ModelMistress hub `127.0.0.1:7871`. ComputeFabric `cfd` on `127.0.0.1:7878` and its relay are running. TransferDaemon runs `%LOCALAPPDATA%\transferdaemon\bin\transferd.exe` (gRPC :50051 and control hub :50060).
 - Scratch: `C:\Users\limpi\wai-shots\`.
 
 ## Worktree caution
@@ -113,7 +124,7 @@ The CI run for `08646d0` failed only in build-firmware: a clean install of the a
 ## Needs the user
 
 1. **Physical only:** connect the Kindle by USB (with USB debugging on) for the Kindle tab, and later move the board to the Kindle's OTG adapter and accept Android's USB permission prompt. Studio does the rest (install, ADB over Wi-Fi, report).
-2. **Decision, not physical:** the TransferDaemon task runs an older build without the control hub, so Studio's TransferDaemon panel cannot connect. A newer build is in `%LOCALAPPDATA%\transferdaemon\bin`. Pointing the `TransferDaemon_Daemon` task at it changes another project's deployment and needs administrator rights, so it was not done.
+2. **TransferDaemon** now uses the newer build (control hub listening). A live invite/accept with a second machine, and sending a test file, are still optional. Revert is in Services → TransferDaemon → Revert to previous.
 3. **Decisions:** the production board (EOL risk), the ADR 0002 defaults (now Studio confirmation by default, strict mode opt-in), whether to add the newer CI jobs as required checks, and whether to extend the Transferd GUI bridge.
 4. Optional: a person can try strict mode's face-down hold once (Settings → strict mode, then pair); the thresholds have not been exercised by hand.
 

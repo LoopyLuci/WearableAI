@@ -26,10 +26,7 @@ The wire protocol (identity, tunnel, relays, `tdov2:` invites) is specified in T
 
 ## Gaps and stubs
 
-1. **Not validated against a running daemon.** `control.json` on this PC is stale (the hub at `127.0.0.1:50060` refuses connections), and Studio does not start the daemon. To validate:
-   1. Start TransferDaemon, then in Studio open Integrations → TransferDaemon → Connect.
-   2. Create an invite on one machine and accept it on another.
-   3. Send a small file, then cancel a large one.
+1. **Validated against a running daemon on 2026-12-06.** The `TransferDaemon_Daemon` scheduled task was pointed at the newer `%LOCALAPPDATA%\transferdaemon\bin\transferd.exe` (control hub on `127.0.0.1:50060`) from Studio → Services, after exporting the previous task XML. Integrations → TransferDaemon connected: identity, 1 contact, and existing transfers listed. File send to real contacts was not tested. A live invite/accept between two machines is still outstanding.
 2. **Transferd GUI node control.** Invites, peer requests and file sends exist only inside the Transferd GUI process. Studio can't drive them until the bridge offers authenticated, confirmed endpoints (for example `POST /v1/invite`, `/v1/invite/accept`, `/v1/send`, `/v1/requests/<id>/accept`). That change belongs in the Transferd repo, whose local worktree has uncommitted bridge work, so it was not touched from here.
 3. **Pause and resume transfers, contact rename, block, and set address** are available in the hub but not exposed yet. They're straightforward additions using the same confirmation path.
 4. **Settings** (`settings.*`, relays, overlay service exposure) are intentionally not exposed.
