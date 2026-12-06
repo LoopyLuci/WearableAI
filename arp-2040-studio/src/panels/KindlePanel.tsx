@@ -34,6 +34,7 @@ interface Apk {
 export function KindlePanel({ active, mobileAgentsPath }: { active: boolean; mobileAgentsPath: string }) {
   const [status, setStatus] = useState<KindleStatus | null>(null);
   const [apks, setApks] = useState<Apk[]>([]);
+  const [apksLoaded, setApksLoaded] = useState(false);
   const [apk, setApk] = useState('');
   const [serial, setSerial] = useState('');
   const [loading, setLoading] = useState(false);
@@ -50,6 +51,7 @@ export function KindlePanel({ active, mobileAgentsPath }: { active: boolean; mob
       setSerial((current) => (next.reports.some((r) => r.serial === current) ? current : next.reports[0]?.serial ?? ''));
       const found = await invoke<Apk[]>('kindle_find_apks', { projectPath: mobileAgentsPath.trim() || null });
       setApks(found);
+      setApksLoaded(true);
       setApk((current) => (found.some((a) => a.path === current) ? current : found[0]?.path ?? ''));
     } catch (err) {
       setError(String(err));
@@ -115,7 +117,9 @@ export function KindlePanel({ active, mobileAgentsPath }: { active: boolean; mob
       </Card>
       <JobView job={job.job} startError={job.startError} onClose={job.clear} />
       <Card title="Install MobileAgents">
-        {apks.length === 0 ? (
+        {!apksLoaded ? (
+          <span style={{ color: colors.muted }}>Looking for a local MobileAgents build…</span>
+        ) : apks.length === 0 ? (
           <Notice tone="muted">No MobileAgents debug APK was found. Build it in the MobileAgents project (or set its folder in Settings).</Notice>
         ) : (
           <>
@@ -135,13 +139,13 @@ export function KindlePanel({ active, mobileAgentsPath }: { active: boolean; mob
       <Card title="OTG test">
         <ol style={{ fontSize: 14, lineHeight: 1.7, marginTop: 0 }}>
           <li>
-            Free the Kindle’s USB port: <Button disabled={job.running || !report?.wifiIp} onClick={() => setConfirmWireless(true)}>Switch ADB to Wi-Fi…</Button>{' '}
+            Optional, to watch the Kindle from Studio while the OTG adapter holds its only USB port: <Button disabled={job.running || !report?.wifiIp} onClick={() => setConfirmWireless(true)}>Switch ADB to Wi-Fi…</Button>{' '}
             {!report?.wifiIp && <span style={{ color: colors.muted, fontSize: 12 }}>(the Kindle needs to be on Wi-Fi)</span>}
           </li>
-          <li><strong>You:</strong> unplug the Kindle from the PC, plug the OTG adapter into the Kindle and the board into the adapter.</li>
+          <li><strong>You:</strong> unplug the Kindle from the PC (ADB over USB drops here), plug the OTG adapter into the Kindle and the board into the adapter.</li>
           <li><strong>You:</strong> open MobileAgents on the Kindle and accept the USB permission prompt for the board.</li>
           <li>
-            Collect the result: <Button disabled={job.running || !report} onClick={() => void job.start('kindle_collect_report', { serial })}>Collect report</Button>
+            After moving the board and the Kindle back to the PC, collect the result: <Button disabled={job.running || !report} onClick={() => void job.start('kindle_collect_report', { serial })}>Collect report</Button>
           </li>
         </ol>
         <div style={{ color: colors.muted, fontSize: 12 }}>The cable moves and the Android permission prompt are the only steps Studio cannot do for you.</div>

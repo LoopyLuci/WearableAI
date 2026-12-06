@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Studio Kindle tab: proven with a real Kindle Fire (KFTRWI, Android 9): detection, preflight, MobileAgents install over ADB and baseline report collection. The Install card shows a searching state instead of a momentary "No MobileAgents debug APK was found", and the OTG steps now mark ADB over Wi-Fi as optional.
 - Studio Services tab: "Use newer build" / "Choose a binary…" / "Revert to previous" for the TransferDaemon scheduled task. Studio exports the current task XML first, asks Windows for administrator approval, points the task at the chosen transferd.exe (the recommended one is %LOCALAPPDATA%\transferdaemon\bin), and leaves the previous binary and data in place. Revert restores the backed-up task definition.
 - Firmware 0.3.0: pairing and "reset all pairings" are confirmed in Studio over USB by default (no gesture), only in the USB session that made the request; strict mode (`set_confirm_mode`, stored in the last flash sector) also requires the face-down hold. New ops `reset_confirm` and `set_confirm_mode`; pairing ops are refused over non-USB transports.
 - Studio Firmware tab: back up, flash (bundled 0.3.0, local build or imported image), restore, clear device settings. Every write is backed up first, verified, and restored automatically if the board does not come back with the expected firmware. Verified on the board, including an automatic restore.

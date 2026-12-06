@@ -1,10 +1,22 @@
 # WearableAI Implementation Handoff
 
-**Last updated:** 2026-12-06, about 6:25 PM ET (America/New_York)
+**Last updated:** 2026-12-06, about 6:38 PM ET (America/New_York)
 
 ## Status
 
-The requested backlog (items 0-7) was worked through in order, in small slices. Each slice was tested, committed, and pushed to `origin/main` with a normal push. Flashing and hardware validation are now done from Studio (see "GUI-only slice"). What remains is plugging in the Kindle for the OTG test, and choosing a production board. `docs/PROJECT_AUDIT_AND_ROADMAP.md` remains the acceptance register, and `docs/PARITY_AND_PRODUCTION_READINESS.md` holds the current parity matrix and readiness plan.
+The requested backlog (items 0-7) was worked through in order, in small slices. Each slice was tested, committed, and pushed to `origin/main` with a normal push. Flashing and hardware validation are now done from Studio (see "GUI-only slice"). The Kindle is now prepared (see "Kindle OTG prep run"); what remains is moving the board onto the Kindle's OTG adapter, and choosing a production board. `docs/PROJECT_AUDIT_AND_ROADMAP.md` remains the acceptance register, and `docs/PARITY_AND_PRODUCTION_READINESS.md` holds the current parity matrix and readiness plan.
+
+## Kindle OTG prep run (2026-12-06, about 6:30-6:38 PM ET)
+
+Driven entirely through Studio's Kindle tab (CDP harness), then Studio was restarted normally.
+
+- **Device:** Kindle Fire **KFTRWI** (product `trona`), serial `G8S1KT06151202JN`, **Android 9 (API 28)**, Fire OS build `PS7329.3851N`. Already ADB-authorized (state `device`), so no wait for Allow was needed. USB host (OTG) supported, port dual-role (`supported_modes=dual`, currently `ufp`/device), Wi-Fi `192.168.69.248`.
+- **Preflight (Studio panel and `kindle-otg-check.ps1 -Phase preflight`):** `ready : True`.
+- **MobileAgents:** was not installed. Installed `X:\Projects\MobileAgents\.build\ci\app\outputs\apk\debug\app-debug.apk` (342 MB, built 2026-12-04 11:30 AM ET, the only local build that contains the Wearable screen and the `usb.host` feature) with `adb install -r` through **Install MobileAgents...**. Result: `Success`, package `com.mobileagents` version `0.1.0`. Nothing was uninstalled, no data wiped, and no device setting changed. The two older 15-17 MB builds (Nov 15) lack the Wearable screen and were not used.
+- **Collect report (baseline, before OTG):** worked through the GUI: "no Arduino in the USB history", 0 matching MobileAgents log lines, saved to `%APPDATA%\com.luci.arp2040.studio\kindle-reports\kindle-otg-1796600191475.json`.
+- **Not done on purpose:** "Switch ADB to Wi-Fi" (`adb tcpip 5555`). It changes a device setting and opens ADB on the network, and the test does not need it: the report is collected over USB after the cable moves back.
+- **GUI fix:** the Install card said "No MobileAgents debug APK was found" for a moment while it was still searching; it now says "Looking for a local MobileAgents build..." first. The OTG steps now say the Wi-Fi switch is optional and when ADB drops. Verified in the GUI (the false message is never shown). The frontend has no unit-test runner, so this was proven through the GUI harness.
+- **Physical steps left:** see `docs/KINDLE_OTG_TEST.md` ("Run record"). Studio is running normally (no debug port).
 
 ## TransferDaemon task switch (2026-12-06, about 6:16 PM ET)
 
@@ -34,7 +46,7 @@ Every flow below was driven in the release build through a temporary loopback We
 | Settings → Board pairing security | Strict mode turned on and saved on the board; Firmware → Clear device settings returned it to Studio confirmation without the gesture |
 | Services | ComputeFabric node stopped and started (port 7878 closed, then listening; peers relinked). TransferDaemon stopped and started **without a UAC prompt** after the fix in this slice |
 | Integrations | ComputeFabric overview: node `shivati`, 4 peers linked |
-| Kindle | Panel loads; no ADB device is connected now |
+| Kindle | Panel loads (no device at that time); later proven with the Kindle attached, see "Kindle OTG prep run" |
 | Doctor → Check | 10 ok, 1 warning (TransferDaemon is an older build without the control hub) |
 
 Tests: Studio `cargo test` 71 passed, `npm run build` ok; `arp-2040` unit tests 24 passed and the host C++ tests pass; firmware builds and its image matches the bundled one (SHA-256 `7E1C9C85...45DD84E`).
@@ -49,7 +61,7 @@ Tests: Studio `cargo test` 71 passed, `npm run build` ok; `arp-2040` unit tests 
 | 2 | ComputeFabric | **Implemented.** Typed echo/sleep single-task submit, plus cancel. Both prepare natively and need a single-use, 2-minute confirmation. Validated against the local `cfd` on `127.0.0.1:7878` (submit, then cancel of a running job `job-a242d011839bd6e9ab0c1c1cab`). |
 | 3 | Transferd | **Implemented against TransferDaemon's control hub, with mock-hub tests.** Contacts and safety numbers, `tdov2:` invites, removal, and send/cancel. Not run live: the daemon was not running (stale `control.json`). Transferd's GUI-node control remains a documented gap. See `docs/TRANSFERD_INTEGRATION.md`. |
 | 4 | Secure pairing defaults | ADR `docs/adr/0002` sets **user-changeable defaults**: per-device X25519 keys, Studio confirmation over USB plus a verified 6-digit code (strict mode adds the face-down hold; revised for 0.3.0), up to 4 RAM-only pairings, unpair, Studio-confirmed reset that rotates identity, and **radios off**. |
-| 5 | Kindle OTG | Kindle on ADB (KFTRWI, API 28, USB host = true, dual-role port). Nothing is on OTG, and MobileAgents is not installed. **Prepared** `docs/KINDLE_OTG_TEST.md` and `arp-2040-studio/tools/kindle-otg-check.ps1` (read-only preflight/collect). |
+| 5 | Kindle OTG | Kindle on ADB (KFTRWI, API 28, USB host = true, dual-role port). MobileAgents 0.1.0 is now installed (2026-12-06) and preflight is ready; the board is not yet on OTG. **Prepared** `docs/KINDLE_OTG_TEST.md` and `arp-2040-studio/tools/kindle-otg-check.ps1` (read-only preflight/collect). |
 | 6-7 | Parity and production | `docs/PARITY_AND_PRODUCTION_READINESS.md`. Clear wins shipped: a firmware `lib_deps` fix (clean CI builds were broken by a bogus arduino-pico entry), an explicit host C++ test step in CI, and CI actions on Node 24 majors. The EOL board decision is open. |
 
 ## Hardware validation (2026-12-04, about 5:45 PM ET)
@@ -123,7 +135,7 @@ The CI run for `08646d0` failed only in build-firmware: a clean install of the a
 
 ## Needs the user
 
-1. **Physical only:** connect the Kindle by USB (with USB debugging on) for the Kindle tab, and later move the board to the Kindle's OTG adapter and accept Android's USB permission prompt. Studio does the rest (install, ADB over Wi-Fi, report).
+1. **Physical only (Kindle OTG test):** the Kindle is connected, authorized and has MobileAgents installed. Unplug the Kindle from the PC and the board from the PC; plug board -> USB cable -> OTG adapter -> Kindle; open MobileAgents -> Wearable and allow USB for the Nano RP2040 Connect (2341:005E); watch 60 s of IMU samples with no sequence gaps; unplug/replug once; export the CSV. Then plug the Kindle (and the board) back into the PC and press **Collect report** in Studio's Kindle tab.
 2. **TransferDaemon** now uses the newer build (control hub listening). A live invite/accept with a second machine, and sending a test file, are still optional. Revert is in Services → TransferDaemon → Revert to previous.
 3. **Decisions:** the production board (EOL risk), the ADR 0002 defaults (now Studio confirmation by default, strict mode opt-in), whether to add the newer CI jobs as required checks, and whether to extend the Transferd GUI bridge.
 4. Optional: a person can try strict mode's face-down hold once (Settings → strict mode, then pair); the thresholds have not been exercised by hand.
