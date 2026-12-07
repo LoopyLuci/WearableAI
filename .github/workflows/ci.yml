@@ -108,3 +108,28 @@ jobs:
       - run: pip install -r host-tools/requirements.txt
       - run: pip install pytest pytest-asyncio
       - run: pytest tests/integration -q
+
+  android-wearables:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: wearables-android
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v5
+      - name: Unit tests, lint and debug APK
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+      - name: Upload test and lint reports
+        if: failure()
+        uses: actions/upload-artifact@v5
+        with:
+          name: wearables-android-reports
+          path: |
+            wearables-android/app/build/reports
+            wearables-android/app/build/test-results
