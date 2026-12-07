@@ -23,13 +23,14 @@ const CMD_MAC_LABEL: &[u8] = b"arp2040-cmd-v1\n";
 const IDENTITY_FILE: &str = "device-host-identity.json";
 const PAIRINGS_FILE: &str = "device-pairings.json";
 /// Operations the UI may send without a pairing key. Everything else is signed here.
-const UNAUTHENTICATED_OPS: [&str; 6] = [
+const UNAUTHENTICATED_OPS: [&str; 7] = [
     "ping",
     "info",
     "status",
     "challenge",
     "pair_cancel",
     "reset_pairings",
+    "cal_get",
 ];
 const STREAM_RATES: [u16; 4] = [5, 10, 20, 50];
 
@@ -387,7 +388,7 @@ pub fn device_unpair(
     )
 }
 
-fn send_authenticated(
+pub(crate) fn send_authenticated(
     app: &AppHandle,
     serial: &SerialConnection,
     commands: &DeviceCommandState,

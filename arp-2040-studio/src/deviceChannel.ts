@@ -31,11 +31,40 @@ export interface DevicePairing {
   pairedAtUnix: number;
 }
 
+export interface TelemetrySample {
+  seq: number;
+  timestamp_ms: number;
+  accel_g: [number, number, number];
+  gyro_dps: [number, number, number];
+}
+
+export interface TelemetryCapabilities {
+  sample_rate_hz: number;
+  cal_rev?: number;
+  calibrated?: boolean;
+  commands?: number;
+}
+
 const RESPONSE_TIMEOUT_MS = 5000;
 const waiters = new Map<number, (record: RespRecord) => void>();
 const listeners = new Set<(event: EventRecord) => void>();
+const telemetryListeners = new Set<(samples: TelemetrySample[], capabilities?: TelemetryCapabilities) => void>();
+
+/** Live telemetry for panels that analyse it (Calibration). Called once per serial poll. */
+export function onTelemetry(listener: (samples: TelemetrySample[], capabilities?: TelemetryCapabilities) => void) {
+  telemetryListeners.add(listener);
+  return () => {
+    telemetryListeners.delete(listener);
+  };
+}
 
 export function dispatchDeviceRecords(records: Array<{ type: string }>) {
+  if (telemetryListeners.size > 0) {
+    const samples = records.filter((r) => r.type === 'imu') as unknown as TelemetrySample[];
+    const caps = records.filter((r) => r.type === 'capabilities') as unknown as TelemetryCapabilities[];
+    const latest = caps[caps.length - 1];
+    if (samples.length > 0 || latest) for (const listener of telemetryListeners) listener(samples, latest);
+  }
   for (const record of records) {
     if (record.type === 'resp') {
       const resp = record as RespRecord;
@@ -79,7 +108,7 @@ export async function send(command: string, args?: Record<string, unknown>) {
   return expectOk(await awaitResponse(await invoke<number>(command, args)));
 }
 
-export const deviceOp = (op: 'ping' | 'info' | 'status' | 'challenge' | 'pair_cancel' | 'reset_pairings') =>
+export const deviceOp = (op: 'ping' | 'info' | 'status' | 'challenge' | 'pair_cancel' | 'reset_pairings' | 'cal_get') =>
   send('device_command', { op });
 
 export async function challenge(): Promise<string> {

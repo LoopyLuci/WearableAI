@@ -10,11 +10,13 @@ import { ServicesPanel } from './panels/ServicesPanel';
 import { KindlePanel } from './panels/KindlePanel';
 import { DoctorPanel } from './panels/DoctorPanel';
 import { PairingSecurity } from './panels/PairingSecurity';
+import { CalibrationPanel } from './panels/CalibrationPanel';
 
 type Tab =
   | 'devices'
   | 'firmware'
   | 'validation'
+  | 'calibration'
   | 'telemetry'
   | 'models'
   | 'integrations'
@@ -30,6 +32,7 @@ const TABS: Array<[Tab, string]> = [
   ['devices', 'Devices'],
   ['firmware', 'Firmware'],
   ['validation', 'Validation'],
+  ['calibration', 'Calibration'],
   ['telemetry', 'Telemetry'],
   ['models', 'Models'],
   ['integrations', 'Integrations'],
@@ -41,7 +44,7 @@ const TABS: Array<[Tab, string]> = [
   ['doctor', 'Doctor'],
   ['settings', 'Settings'],
 ];
-const JOB_TABS: Tab[] = ['firmware', 'validation', 'services', 'kindle', 'doctor'];
+const JOB_TABS: Tab[] = ['firmware', 'validation', 'calibration', 'services', 'kindle', 'doctor'];
 
 interface Device {
   id: string;
@@ -1120,6 +1123,7 @@ export default function App() {
                 {{
                   firmware: 'Back up, update and restore the board. Every write is verified and rolled back automatically if the board does not come back.',
                   validation: 'Run the full hardware suite on the connected board, pairing included, and keep the results.',
+                  calibration: 'Calibrate the accelerometer, gyro, mounting, angle zero and stride with guided steps. Stored on the board and shared with the Wearables app.',
                   services: 'Start, stop and check ComputeFabric, TransferDaemon and ModelMistress; pair ComputeFabric nodes.',
                   kindle: 'Prepare the Kindle for the OTG test, build and install the Wearables app and collect the report over ADB.',
                   doctor: 'One click to check tools, the board, services and models, and repair what Studio can.',
@@ -1169,6 +1173,11 @@ export default function App() {
           {visited.has('kindle') && (
             <div style={{ display: tab === 'kindle' ? 'block' : 'none' }}>
               <KindlePanel active={tab === 'kindle'} wearablesPath={wearablesPath} />
+            </div>
+          )}
+          {visited.has('calibration') && (
+            <div style={{ display: tab === 'calibration' ? 'block' : 'none' }}>
+              <CalibrationPanel connected={serialConnected && !serialSuspended} active={tab === 'calibration'} onOpenFirmware={() => setTab('firmware')} />
             </div>
           )}
           {visited.has('doctor') && (

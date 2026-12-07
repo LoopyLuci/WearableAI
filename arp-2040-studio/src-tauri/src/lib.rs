@@ -1,4 +1,5 @@
 mod board;
+mod calibration;
 mod compute_fabric_jobs;
 mod device_commands;
 mod device_tools;
@@ -50,6 +51,18 @@ pub fn run() {
             crate::device_commands::device_pairings,
             crate::device_commands::device_reset_confirm,
             crate::device_commands::device_set_confirm_mode,
+            crate::calibration::calibration_send,
+            crate::calibration::calibration_reset,
+            crate::calibration::calibration_analyze,
+            crate::calibration::calibration_solve_six,
+            crate::calibration::calibration_mount,
+            crate::calibration::calibration_stride,
+            crate::calibration::calibration_profiles,
+            crate::calibration::calibration_profile_save,
+            crate::calibration::calibration_profile_delete,
+            crate::calibration::calibration_profile_export,
+            crate::calibration::calibration_profile_import,
+            crate::calibration::calibration_remember,
             crate::jobs::job_get,
             crate::jobs::job_list,
             crate::jobs::job_cancel,

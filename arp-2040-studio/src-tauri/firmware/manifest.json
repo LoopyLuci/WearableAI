@@ -1,7 +1,7 @@
 {
-  "version": "0.3.0",
-  "sha256": "7e1c9c85de4dfbe7f1a235460de7f7d9d3f7ddd33c6ec8200c7b3939e45dd84e",
-  "size": 154704,
-  "sourceCommit": "dfb1e62",
+  "version": "0.4.0",
+  "sha256": "8cf8e8a971c46085a0f50d328ca472dd3da87b62370ecbd1196e378c338b0ab9",
+  "size": 161184,
+  "sourceCommit": "340588d",
   "board": "nano-rp2040-connect"
 }

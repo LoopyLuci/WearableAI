@@ -234,7 +234,7 @@ export function FirmwarePanel({ projectPath, active }: { projectPath: string; ac
       >
         <label style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 13, marginBottom: 10 }}>
           <input type="checkbox" checked={clearSettings} onChange={(e) => setClearSettings(e.target.checked)} />
-          Also clear device settings when flashing (pairing confirmation returns to the default)
+          Also clear device settings when flashing (pairing confirmation returns to the default and the calibration is erased)
         </label>
         <ImageTable images={programs} busy={busy} action="Flash…" onAction={prepare} />
       </Card>
@@ -271,8 +271,8 @@ export function FirmwarePanel({ projectPath, active }: { projectPath: string; ac
           void job.start('firmware_clear_settings');
         }}
       >
-        Studio restarts the board into its bootloader, erases the small settings area (the pairing confirmation mode) and
-        restarts the firmware. The firmware itself and its backups are not touched. Use this to leave strict mode
+        Studio restarts the board into its bootloader, erases the small settings area (the pairing confirmation mode and,
+        from firmware 0.4.0, the calibration) and restarts the firmware. Save a calibration profile first if you want it back. The firmware itself and its backups are not touched. Use this to leave strict mode
         without holding the board face down.
       </ConfirmDialog>
     </div>
