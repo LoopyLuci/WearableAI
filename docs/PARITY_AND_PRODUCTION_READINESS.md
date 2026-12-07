@@ -1,18 +1,18 @@
 # Parity audit and production-readiness plan
 
-Written 2026-12-04, after the command channel, ComputeFabric jobs and TransferDaemon slices. This document records the current state; it does not claim anything beyond it.
+Written 2026-12-04, after the command channel, ComputeFabric jobs and TransferDaemon slices. Updated 2026-12-06: the Android column is now the dedicated **Wearables** app (`wearables-android/`, [ADR 0003](adr/0003-wearables-android-app.md)); MobileAgents is a router it can use, not the wearable host. This document records the current state; it does not claim anything beyond it.
 
 ## 1. Feature parity across surfaces
 
 Key: ✅ implemented and tested · 🟡 partial · ❌ not implemented · — not applicable
 
-| Capability | Studio desktop (Tauri) | Studio browser preview | MobileAgents (Android/Kindle) | Studio MCP server (Rust) | arduino-mcp-toolkit (Python) | arduino-dashboard |
+| Capability | Studio desktop (Tauri) | Studio browser preview | Wearables app (Android/Kindle) | Studio MCP server (Rust) | arduino-mcp-toolkit (Python) | arduino-dashboard |
 |---|---|---|---|---|---|---|
-| USB JSONL telemetry (read) | ✅ (hardware-verified on COM20) | ❌ UI only | 🟡 fixture-tested; OTG not hardware-verified | ❌ | 🟡 serial tools, not JSONL-aware | 🟡 not re-audited this pass |
-| Command channel v1: read (`ping`/`info`/`status`) | ✅ host-tested | ❌ | ❌ ignores `commands` | ✅ `device_query` (read-only) | ❌ | ❌ |
-| Command channel v1: pairing and authenticated commands | ✅ host-tested | ❌ | ❌ | ❌ by design (no keys in MCP) | ❌ | ❌ |
+| USB JSONL telemetry (read) | ✅ (hardware-verified on COM20) | ❌ UI only | 🟡 decoder and CDC setup unit-tested; installed on the Kindle; OTG not hardware-verified | ❌ | 🟡 serial tools, not JSONL-aware | 🟡 not re-audited this pass |
+| Command channel v1: read (`ping`/`info`/`status`) | ✅ host-tested | ❌ | ✅ JVM-tested against a firmware model; OTG not hardware-verified | ✅ `device_query` (read-only) | ❌ | ❌ |
+| Command channel v1: pairing and authenticated commands | ✅ host-tested | ❌ | 🟡 X25519/BLAKE2b pairing matches the shared vectors; Keystore-sealed keys; not yet run on the board | ❌ by design (no keys in MCP) | ❌ | ❌ |
 | Firmware build | ✅ (`compile_firmware`) | ❌ | — | ✅ `firmware_build` | ✅ | — |
-| ModelMistress models (plan/load/infer) | ✅ | ❌ | separate local-model stack | ❌ | ❌ | ❌ |
+| ModelMistress models (plan/load/infer) | ✅ | ❌ | 🟡 router: pairs with the ModelMistress router app, asks over loopback chat completions (no plan/load) | ❌ | ❌ | ❌ |
 | ComputeFabric status | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | ComputeFabric submit/cancel | ✅ confirmed, echo/sleep only; validated against the local `cfd` | ❌ | ❌ | ❌ | ❌ | ❌ |
 | Transferd status bridge | ✅ (needs the uncommitted Transferd bridge) | ❌ | ❌ | ❌ | ❌ | ❌ |
@@ -21,7 +21,7 @@ Key: ✅ implemented and tested · 🟡 partial · ❌ not implemented · — no
 
 Parity gaps worth closing first, in order of value:
 
-1. **MobileAgents command channel, read-only:** ping/info/status over the existing USB-host path. Use `arp-2040/tests/vectors/command_protocol_v1.json` as the contract tests, as Studio does. Pairing on Android should follow only after OTG is hardware-verified.
+1. **Wearables app on real OTG:** the command channel and pairing are implemented and vector-tested in `wearables-android/`; run them on the board through the Kindle's OTG adapter (`docs/KINDLE_OTG_TEST.md`). MobileAgents gets no device code; it would need the proposed `ma-gateway/1` service to act as a router (`docs/proposals/mobileagents-agent-gateway.md`).
 2. **Live TransferDaemon validation:** see `docs/TRANSFERD_INTEGRATION.md`.
 3. **Browser preview:** remains UI-only by design. Every integration depends on native secrets and serial access.
 
@@ -50,7 +50,7 @@ The board's ATECC608A secure element could hold device keys on the current board
 
 | Area | State | Next step |
 |---|---|---|
-| CI | ✅ green, with firmware compile, host C++ tests, Python, and the Studio build and tests. Actions moved to Node 24 majors | Add Android (MobileAgents) gates, a Rust `clippy`/`fmt --check` gate for new modules, and a release build |
+| CI | ✅ green, with firmware compile, host C++ tests, Python, and the Studio build and tests. Actions moved to Node 24 majors | Android gate added for the Wearables app (`android-wearables`). Add a Rust `clippy`/`fmt --check` gate for new modules, and a release build |
 | Device authentication | ✅ USB pairing, MAC-authenticated commands, gesture-gated reset (host-tested; hardware-validated except the physical gesture) | 0.2.0 is flashed and 27/27 no-gesture checks passed on hardware; **finish the face-down pairing validation** (user step), then persist pairings in a reserved flash sector |
 | Studio key storage | 🟡 plaintext JSON in app data | Wrap with DPAPI (Windows), Keychain (macOS) or libsecret |
 | Firmware updates | ❌ manual `picotool` only | Signed images (Ed25519 via Monocypher) and an A/B or ROM-bootloader recovery path, after the board decision |

@@ -11,6 +11,8 @@ A complete firmware + host-tools + mobile-server + desktop-server codebase for a
 - `arp-2040/` — RP2040 firmware (FreeRTOS, C++17), host tools, emulators, model compilers
 - `arduino-mcp-toolkit/` — MCP server with 35 tools for Arduino control, TinyML, mesh, OTA
 - `arduino-dashboard/` — FastAPI + WebSocket dashboard with serial/BLE/Wi-Fi transports
+- `arp-2040-studio/` — ARP-2040 Studio, the Tauri desktop workbench (flash, validate, pair, Kindle tab)
+- `wearables-android/` — **Wearables**, the wearable's own Android app (Kotlin, Jetpack Compose, `com.luci.wearables`). It can use ModelMistress and MobileAgents as routers; see `docs/WEARABLES_ANDROID_DESIGN.md`
 - `docs/` — Design blueprint, HAL spec, protocol spec, build plans
 
 ## Hardware target
@@ -34,11 +36,13 @@ See subproject READMEs for detailed setup:
 - `arp-2040/README.md` — firmware, emulator, build steps
 - `arduino-mcp-toolkit/README.md` — MCP tools and Hermes integration
 - `arduino-dashboard/README.md` — dashboard setup and transports
+- `wearables-android/README.md` — Android app build, install and router setup
 
 ## Documentation
 
 - `docs/ARP2040_Connect_Wearable_AI_Design_Blueprint.md` — Hardware-grounded design reference
 - `docs/ARP2040_Connect_100Year_Build_Plan.md` — 84-week execution plan
+- `docs/WEARABLES_ANDROID_DESIGN.md` and `docs/adr/0003-wearables-android-app.md` — the Android app and its routers
 
 ## License
 

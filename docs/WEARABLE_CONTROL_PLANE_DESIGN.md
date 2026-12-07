@@ -2,20 +2,22 @@
 
 **Status:** Proposed implementation baseline  
 **Prepared:** 2026-12-03  
-**Implementation status updated:** 2026-12-04  
-**Scope:** Production-quality Android, desktop, and web control surfaces for ARP-2040, with ModelMistress, MobileAgents, Transferd, and ComputeFabric integrated through their existing boundaries.
+**Implementation status updated:** 2026-12-06 (Android host decision reversed by [ADR 0003](adr/0003-wearables-android-app.md))  
+**Scope:** Production-quality Android, desktop, and web control surfaces for ARP-2040, with the Wearables Android app, ModelMistress, MobileAgents, Transferd, and ComputeFabric integrated through their existing boundaries.
 
+
+> **Decision update, 2026-12-06 ([ADR 0003](adr/0003-wearables-android-app.md)):** the wearable has its own Android app, **Wearables** (`wearables-android/`, package `com.luci.wearables`). MobileAgents is **not** the wearable host and gets no wearable code; it and ModelMistress are optional *routers* the Wearables app can send questions to. Earlier text in this document that made MobileAgents the Android host is superseded; it is kept below only where marked. The app design is in [WEARABLES_ANDROID_DESIGN.md](WEARABLES_ANDROID_DESIGN.md).
 ## 1. Executive decision
 
 Build one wearable-specific product surface, not another model hub or distributed-compute platform:
 
 - **Desktop + web:** evolve `arp-2040-studio/` into a Tauri 2 + Rust device workbench. Keep one React/Vite UI; package it in the desktop app and serve the same built assets from an authenticated, loopback-only Rust service for browser use. The Tauri/Rust backend owns USB serial, process supervision, local API clients, and host-only actions.
-- **Android:** add a native Jetpack Compose Wearable feature to the existing [MobileAgents](../../Projects/MobileAgents/) app. Its `core`/`feature` boundary owns Android USB host, BLE, Wi-Fi, device profiles, telemetry retention, and permission-aware UI. Reuse the app's existing authorization/confirmation boundaries for operations that change device state.
+- **Android:** a dedicated native Kotlin/Jetpack Compose app, **Wearables** (`wearables-android/`, `com.luci.wearables`), owns Android USB host (CDC), the command channel and pairing, telemetry retention, and permission-aware UI. It routes questions about the wearable data to ModelMistress (loopback HTTP after the owner pairs it) and, once MobileAgents exposes a gateway, to MobileAgents, with an on-device fallback. It does not fork or embed either app (ADR 0003; this replaces the earlier "add a Wearable feature to MobileAgents" decision).
 - **Firmware + protocol:** `WearableAI/arp-2040` is the source of truth for a versioned device-control protocol and capability registry. Every client discovers supported operations at runtime; unsupported items are unavailable with a reason, never simulated as real.
 - **ModelMistress (MM):** remains the model catalog, model-serving, and inference authority. Clients use its documented authenticated API; they do not read model files or copy its bearer token into device firmware.
 - **Transferd:** remains the peer identity, pairing, encrypted transport, and route-failover authority for desktop/mobile pairing and authorized remote access. Use one-time invites and verify the peer fingerprint; do not invent a parallel long-lived pairing secret.
 - **ComputeFabric (CF):** remains the optional multi-node job and artifact system. Use its operation catalog to submit explicitly approved workloads; do not stream raw microphone/motion data to peers by default.
-- **MobileAgents (MA):** remains the Android application and governed user/agent workflow. Wearable operations are exposed through a narrow, typed device service and an explicitly gated tool surface, not arbitrary shell/plugin execution.
+- **MobileAgents (MA):** an independent Android agent app and an optional **router** for the Wearables app. It holds no wearable code. Wearables can use it only through an exported, owner-approved gateway that MA does not have yet; the proposed contract is [proposals/mobileagents-agent-gateway.md](proposals/mobileagents-agent-gateway.md).
 
 This keeps firmware, device I/O, model inference, peer networking, and distributed scheduling in their current owners. The GUI composes them; it does not absorb or fork them.
 
@@ -30,7 +32,7 @@ This is the integration baseline observed in the requested workspaces. It is not
 | Component | Existing useful foundation | Integration boundary / gap |
 |---|---|---|
 | WearableAI | RP2040 firmware tree, hardware reference PDFs, HAL/protocol docs, Python host tools, dashboard, MCP toolkit, and an existing Tauri/React Studio. | The Nano RP2040 Connect was flashed on verified COM20; a 15-second capture produced 303 IMU and 16 capabilities JSONL records without malformed records, and Studio sustained plotting with zero sequence gaps. The generic sensor `configure()`/`read()` APIs, audio capture, MLC, model runtime, and storage are not implemented; unsupported HAL operations return `NOT_READY`, and audio/MLC are excluded from reported capabilities. The USB profile is read-only and distinct from binary V1; BLE/Wi-Fi endpoints and authenticated radio transport remain unimplemented and unverified. |
-| MobileAgents | Existing Kotlin/Compose multi-module app, local model/provider routing, persistence, projects/tasks, and permission/confirmation infrastructure. Its documentation calls out an uncommitted implementation state and explicit gaps. | This is the best existing Android host for the wearable feature. Several relevant worktree files are already modified; integrate surgically and preserve those changes. Do not fork another whole chat/model app. Its Wearable screen now shares the bounded recent IMU samples as CSV through the explicit Android share chooser; USB-host/device streaming still requires a separate OTG hardware test. |
+| MobileAgents | Existing Kotlin/Compose multi-module app, local model/provider routing, persistence, projects/tasks, and permission/confirmation infrastructure. Its documentation calls out an uncommitted implementation state and explicit gaps. | Superseded (ADR 0003): MobileAgents is a router, not the host. Original note: this is the best existing Android host for the wearable feature. Several relevant worktree files are already modified; integrate surgically and preserve those changes. Do not fork another whole chat/model app. Its Wearable screen now shares the bounded recent IMU samples as CSV through the explicit Android share chooser; USB-host/device streaming still requires a separate OTG hardware test. |
 | ModelMistress | Rust model hub with authenticated HTTP/OpenAI-compatible APIs; a Tauri/Vue desktop UI and browser UI; a separate Android app; a Transferd overlay integration in that Android app. | Use the API and existing peer-pairing contracts. Do not duplicate its GUI/model lifecycle or assume its Android desktop-overlay route has been validated across arbitrary networks. |
 | Transferd | Versioned Rust reference implementation, protocol specification, Python/TypeScript implementations, pairing invites, identity, encrypted overlay streams, relay support, and a separate GUI. | Adopt a supported/pinned library or client boundary; do not copy source ad hoc. Its cryptographic protocol is not automatically suitable for a tiny RP2040 implementation; keep the embedded board protocol separate and independently reviewed. |
 | ComputeFabric | Rust daemon/API, React console, PySide desktop client, paired-node scheduling, artifact transfer, and a documented MM integration. | Call the daemon's typed API; do not fork its scheduler. Keep it optional and off by default. Some current local changes are uncommitted, so avoid overlapping files. |
@@ -87,7 +89,7 @@ Nano RP2040 Connect
                            │
         ┌──────────────────┴────────────────────┐
         │                                       │
-Desktop/Web (Tauri + Rust core)          Android (MobileAgents Compose)
+Desktop/Web (Tauri + Rust core)          Android (Wearables app, Compose)  
   USB serial owner                         USB host when directly attached
   local loopback API + SSE                  BLE client / Wi-Fi client
   Tauri IPC                                 Android lifecycle + permissions
@@ -142,10 +144,10 @@ The implemented `arp2040-jsonl` v1 profile is currently read-only telemetry over
 - Default: sensor processing stays local. A model request that includes telemetry must show what fields will leave the device and where they will be processed.
 - Current Studio progress: native desktop code can load a catalog-listed text model only after an authenticated `model.plan` verdict of `fits`, with a bounded context; it never evicts another model automatically. It also exposes explicit unload and bounded local chat inference while keeping the hub token in the Rust backend. A local `Bonsai-1.7B-Q2_K` host inference was verified at 2048 context. This is host-side capability, not RP2040 inference, and must not be presented as embedded model support. The Models page's catalog refresh, plan-gated load, bounded inference and confirmed unload were validated end to end in the native app on 2026-12-04. Hub metadata calls are bounded at 20 s and load/inference at 300 s, so a busy hub cannot hold the UI indefinitely. Browser preview cannot access these native commands.
 
-### MobileAgents
+### MobileAgents (router only, ADR 0003)
 
-- Add `:core:wearable` contracts/transport/use cases and `:feature:wearable` Compose UI; integrate with the existing app route and its authorization boundary.
-- Expose a narrow tool catalog (`device.status`, `sensor.start/stop`, `telemetry.snapshot`, etc.) only after firmware support exists. Device mutations require a visible confirmation and operation-bound authorization. No imported skill may execute code.
+- Superseded: no `:core:wearable`/`:feature:wearable` modules are added to MobileAgents. The Wearables app owns the device. MobileAgents may later expose the proposed `ma-gateway/1` bound service so Wearables can hand it a text task with an owner-approved, signer-pinned caller.
+- If MobileAgents ever drives the device, it does so by asking Wearables, never by opening USB itself. Expose a narrow tool catalog (`device.status`, `sensor.start/stop`, `telemetry.snapshot`, etc.) only after firmware support exists. Device mutations require a visible confirmation and operation-bound authorization. No imported skill may execute code.
 - Reuse existing local chat/workflow context only when the owner selects it; do not make chat history the telemetry database.
 - Relevant current files are locally modified. Any implementation must preserve their diffs and tests; avoid broad formatting or reset operations.
 
@@ -186,7 +188,7 @@ Effort ranges are **person-weeks** and include implementation, review, tests, an
 ### Phase 0 — Baseline and product contract (1–2 person-weeks)
 
 - Record all current dirty-worktree changes and establish clean CI baselines without altering them.
-- Decide the supported Android app is MobileAgents and the wearable desktop/web shell is ARP-2040 Studio. Keep ModelMistress's own UIs and Android app as separate products.
+- Decided (ADR 0003): the supported Android app is the dedicated Wearables app (MobileAgents and ModelMistress are routers it can use) and the wearable desktop/web shell is ARP-2040 Studio. Keep ModelMistress's own UIs and Android app as separate products.
 - Inventory all existing MCP/dashboard/firmware operations against what the device truly implements. Mark each supported, stubbed, experimental, or planned.
 - Decide initial vertical slice: IMU identity/config/sample stream over USB serial, then a host chart. Do not start with general AI, mesh, OTA, or online learning.
 - Publish scope, compatibility, data policy, and “not supported yet” states.
@@ -222,7 +224,7 @@ Effort ranges are **person-weeks** and include implementation, review, tests, an
 
 **Exit:** same application bundle serves the web UI and Tauri desktop; loopback-only by default; UI tests cover key flows, errors, and telemetry-gap visualization.
 
-### Phase 4 — Android integration in MobileAgents (4–7 person-weeks)
+### Phase 4 — Android app: Wearables (`wearables-android/`) (4–7 person-weeks)
 
 - Add a Wearable domain + Compose feature with USB host, BLE, Wi-Fi, lifecycle-safe transport ownership, runtime permission flows, and capability-driven operations.
 - Add adaptive navigation/layout, device discovery/pairing, telemetry history and downsampled charts, Android export/share, and local storage/retention controls.
@@ -292,7 +294,7 @@ Effort ranges are **person-weeks** and include implementation, review, tests, an
 - The initial read-only COM20 open at `921600` succeeded, but no complete line arrived within 1.2 seconds; this was superseded by the later explicit flash and telemetry verification recorded below.
 - In the initial Studio UI check, serial discovery selected COM20 and the app opened/closed it at 921600 baud without receiving bytes; this was superseded by the later firmware flash, raw capture, and sustained-plot verification above.
 - Firmware builds a non-blocking IMU bring-up loop that emits versioned capability/error/sample JSONL records. The Rust desktop and Android clients parse those records and show bounded IMU trend charts. COM20 hardware capture and Studio plotting are verified; this USB-only profile remains distinct from binary V1 and does not implement BLE/Wi-Fi.
-- MobileAgents now has a Wearable tab with USB device discovery, Nano RP2040 VID/PID prioritization, runtime USB permission, CDC serial setup at 921600 baud, validated JSONL records, bounded raw output, and Compose IMU trend charts. Android compile and Kindle/API 28 instrumentation tests passed; the APK was installed and the empty-device state was inspected.
+- Superseded 2026-12-06: an uncommitted Wearable tab was prototyped inside MobileAgents (its cleanup waits on the owner). The product is now the Wearables app (`wearables-android/`), which has USB device discovery with the Nano RP2040 VID/PID filter, runtime USB permission, CDC setup at 921600 baud with DTR, strict JSONL decoding, the v1 command channel with X25519/BLAKE2b pairing (shared vectors pass), Keystore-sealed keys, live charts, motion summaries, CSV export, and routers to ModelMistress/MobileAgents/on-device. 36 JVM tests and lint pass; the debug APK was installed and opened on the Kindle (API 28) on 2026-12-06.
 - No USB-host connection to the Arduino has been tested on Kindle: ADB still connected the Kindle to the computer while the board remained enumerated as COM20 on that computer. JSONL parsing and chart display are implemented and fixture-tested, but no live sample reached the Android app. BLE/Wi-Fi and device pairing remain unverified. The Android screen is a USB diagnostics milestone, not complete feature parity or production telemetry support.
 
 ## 9. Research sources

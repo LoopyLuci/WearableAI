@@ -1,10 +1,22 @@
 # WearableAI Implementation Handoff
 
-**Last updated:** 2026-12-06, about 6:38 PM ET (America/New_York)
+**Last updated:** 2026-12-06, evening ET (America/New_York)
 
 ## Status
 
 The requested backlog (items 0-7) was worked through in order, in small slices. Each slice was tested, committed, and pushed to `origin/main` with a normal push. Flashing and hardware validation are now done from Studio (see "GUI-only slice"). The Kindle is now prepared (see "Kindle OTG prep run"); what remains is moving the board onto the Kindle's OTG adapter, and choosing a production board. `docs/PROJECT_AUDIT_AND_ROADMAP.md` remains the acceptance register, and `docs/PARITY_AND_PRODUCTION_READINESS.md` holds the current parity matrix and readiness plan.
+
+## Wearables Android app (2026-12-06, evening ET)
+
+The owner's direction: the wearable needs its **own** Android app, "Wearables", that can use MobileAgents and ModelMistress as routers. MobileAgents must not carry wearable code. Decision record: [ADR 0003](adr/0003-wearables-android-app.md); design: [WEARABLES_ANDROID_DESIGN.md](WEARABLES_ANDROID_DESIGN.md).
+
+- **App:** `wearables-android/` (Gradle 8.13, AGP 8.13.2, Kotlin 2.2.21, Compose), package `com.luci.wearables` 0.1.0, minSdk 26, targetSdk 35. USB-host CDC (921600 8N1, DTR/RTS raised), strict JSONL, command channel v1 with pairing (BouncyCastle X25519 + BLAKE2b; shared vectors pass), Keystore AES-GCM sealed keys, foreground `connectedDevice` session service, five screens (Device, Live, Board, Assist, Settings), Lite/Balanced/Smooth performance profiles (auto by RAM), CSV share through a FileProvider.
+- **Routers:** ModelMistress via its exported `PairActivity` (`com.modelmistress.router.action.PAIR`, owner taps Allow, returns loopback base URL + key) and `POST /v1/chat/completions`; MobileAgents via the **proposed** `ma-gateway/1` bound service ([proposal](proposals/mobileagents-agent-gateway.md)), which MobileAgents does not expose today, so Wearables shows "No API yet"; an on-device summary as the last fallback. Only derived motion summaries leave the app unless the owner turns on raw-sample sharing.
+- **Verified:** `:app:testDebugUnitTest` (36 tests), `:app:lintDebug` (abortOnError) and `:app:assembleDebug` on the PC; installed on the Kindle with `adb install -r` (`Success`, nothing uninstalled), `am start -W` `Status: ok`, process alive, empty crash buffer, about 105 MB PSS. Assist answered through the on-device fallback. CI job `android-wearables`.
+- **Not verified:** live board telemetry and pairing over OTG (the board and the Kindle are both on the PC), and ModelMistress pairing (the MM router app is not installed on the Kindle).
+- **Studio:** the Kindle tab now builds (`kindle_build_wearables`), installs and opens Wearables, and its report reads Wearables logs. The MobileAgents instrumentation gate stays in the CLI tab.
+- **PATH note:** this PC's user PATH contains `C:\Program Files\PowerShell\7"` (a stray quote). Gradle's test JVM then fails with "Could not find or load main class Files". The PATH was not changed; builds pass a cleaned copy (Studio's build job does this itself). Fixing the entry in Windows' Environment Variables removes the need.
+- **MobileAgents leftovers:** `X:\Projects\MobileAgents` still has uncommitted Wearable files (WearableScreen.kt, WearableProtocol.kt, JsonlWearableDecoderTest.kt) and the `usb.host` manifest line from the superseded approach. They were not touched; removing them waits on the owner's approval.
 
 ## Kindle OTG prep run (2026-12-06, about 6:30-6:38 PM ET)
 
@@ -61,7 +73,7 @@ Tests: Studio `cargo test` 71 passed, `npm run build` ok; `arp-2040` unit tests 
 | 2 | ComputeFabric | **Implemented.** Typed echo/sleep single-task submit, plus cancel. Both prepare natively and need a single-use, 2-minute confirmation. Validated against the local `cfd` on `127.0.0.1:7878` (submit, then cancel of a running job `job-a242d011839bd6e9ab0c1c1cab`). |
 | 3 | Transferd | **Implemented against TransferDaemon's control hub, with mock-hub tests.** Contacts and safety numbers, `tdov2:` invites, removal, and send/cancel. Not run live: the daemon was not running (stale `control.json`). Transferd's GUI-node control remains a documented gap. See `docs/TRANSFERD_INTEGRATION.md`. |
 | 4 | Secure pairing defaults | ADR `docs/adr/0002` sets **user-changeable defaults**: per-device X25519 keys, Studio confirmation over USB plus a verified 6-digit code (strict mode adds the face-down hold; revised for 0.3.0), up to 4 RAM-only pairings, unpair, Studio-confirmed reset that rotates identity, and **radios off**. |
-| 5 | Kindle OTG | Kindle on ADB (KFTRWI, API 28, USB host = true, dual-role port). MobileAgents 0.1.0 is now installed (2026-12-06) and preflight is ready; the board is not yet on OTG. **Prepared** `docs/KINDLE_OTG_TEST.md` and `arp-2040-studio/tools/kindle-otg-check.ps1` (read-only preflight/collect). |
+| 5 | Kindle OTG | Kindle on ADB (KFTRWI, API 28, USB host = true, dual-role port). The Wearables app is installed and opens (2026-12-06; MobileAgents is no longer the test app) and preflight is ready; the board is not yet on OTG. **Prepared** `docs/KINDLE_OTG_TEST.md` and `arp-2040-studio/tools/kindle-otg-check.ps1` (read-only preflight/collect). |
 | 6-7 | Parity and production | `docs/PARITY_AND_PRODUCTION_READINESS.md`. Clear wins shipped: a firmware `lib_deps` fix (clean CI builds were broken by a bogus arduino-pico entry), an explicit host C++ test step in CI, and CI actions on Node 24 majors. The EOL board decision is open. |
 
 ## Hardware validation (2026-12-04, about 5:45 PM ET)
@@ -135,7 +147,7 @@ The CI run for `08646d0` failed only in build-firmware: a clean install of the a
 
 ## Needs the user
 
-1. **Physical only (Kindle OTG test):** the Kindle is connected, authorized and has MobileAgents installed. Unplug the Kindle from the PC and the board from the PC; plug board -> USB cable -> OTG adapter -> Kindle; open MobileAgents -> Wearable and allow USB for the Nano RP2040 Connect (2341:005E); watch 60 s of IMU samples with no sequence gaps; unplug/replug once; export the CSV. Then plug the Kindle (and the board) back into the PC and press **Collect report** in Studio's Kindle tab.
+1. **Physical only (Kindle OTG test):** the Kindle is connected, authorized and has Wearables installed. Unplug the Kindle from the PC and the board from the PC; plug board -> USB cable -> OTG adapter -> Kindle; allow Wearables to use the Nano RP2040 Connect (2341:005E) when Android asks; watch 60 s of IMU samples with no sequence gaps; unplug/replug once; export the CSV. Then plug the Kindle (and the board) back into the PC and press **Collect report** in Studio's Kindle tab.
 2. **TransferDaemon** now uses the newer build (control hub listening). A live invite/accept with a second machine, and sending a test file, are still optional. Revert is in Services → TransferDaemon → Revert to previous.
 3. **Decisions:** the production board (EOL risk), the ADR 0002 defaults (now Studio confirmation by default, strict mode opt-in), whether to add the newer CI jobs as required checks, and whether to extend the Transferd GUI bridge.
 4. Optional: a person can try strict mode's face-down hold once (Settings → strict mode, then pair); the thresholds have not been exercised by hand.
@@ -143,7 +155,7 @@ The CI run for `08646d0` failed only in build-firmware: a clean install of the a
 ## Next engineering steps
 
 - Studio key storage with DPAPI/Keychain. Then device flash persistence for pairings, after hardware validation.
-- Read-only command channel in MobileAgents, using the shared vectors.
+- Run the Wearables command channel and pairing on the board over OTG. If the owner wants MobileAgents as a router, MobileAgents needs the `ma-gateway/1` service (proposal in `docs/proposals/`); Wearables already speaks it.
 - TransferDaemon pause/resume and polling. A Transferd bridge with authenticated invite and send endpoints.
 - Soak test (1 h, 20/50 Hz) with the command channel active.
 
