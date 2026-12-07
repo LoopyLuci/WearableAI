@@ -19,14 +19,14 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 
 The unit tests read the shared protocol vectors from `../arp-2040/tests/vectors/command_protocol_v1.json`, so build inside the full WearableAI checkout. `local.properties` (`sdk.dir=…`) is gitignored; Android Studio or `ANDROID_HOME` provide it.
 
-If the tests fail with `Could not find or load main class Files`, a PATH entry contains a stray `"` (for example `C:\Program Files\PowerShell\7"`). Fix that entry in Windows' Environment Variables, or clean it for one session: `$env:Path = (($env:Path -split ';') | % { $_.Trim('"') }) -join ';'`.
+If the tests fail with `Could not find or load main class Files`, a PATH entry contains a stray `"` (this PC had `C:\Program Files\PowerShell\7"` in the machine PATH until 2026-12-06). Fix that entry in Windows' Environment Variables.
 
 ## Using it
 
 1. Plug the board into the tablet through an OTG adapter. Android offers Wearables; allow it (tick "Use by default").
 2. **Device** shows the board and starts streaming. **Live** has the charts and CSV export.
 3. **Board** → **Pair this tablet**: compare the 6-digit code with Studio/the board and confirm. Pairing then unlocks streaming rate, strict mode, unpair and reset.
-4. **Assist**: pair ModelMistress (its router app shows an Allow screen), or let the on-device summary answer. MobileAgents shows "No API yet" until it ships the gateway in [`docs/proposals/mobileagents-agent-gateway.md`](../docs/proposals/mobileagents-agent-gateway.md).
+4. **Assist**: **Pair with ModelMistress Router** (its router app shows an Allow screen) and **Allow in MobileAgents** (MobileAgents shows its own Allow screen; needs a MobileAgents build with the Agent Gateway, [`docs/proposals/mobileagents-agent-gateway.md`](../docs/proposals/mobileagents-agent-gateway.md)). The on-device summary answers when neither is available.
 5. **Settings**: performance profile (Auto picks Lite on low-RAM tablets), router order, privacy.
 
 ## Privacy

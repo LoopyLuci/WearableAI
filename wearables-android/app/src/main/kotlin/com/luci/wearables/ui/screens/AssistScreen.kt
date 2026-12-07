@@ -39,7 +39,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.luci.wearables.AppContainer
 import com.luci.wearables.router.Availability
 import com.luci.wearables.router.ModelMistressContract
-import com.luci.wearables.router.MobileAgentsGatewayContract
 import com.luci.wearables.router.RouterCapability
 import com.luci.wearables.router.RouterId
 import com.luci.wearables.router.RouterResult
@@ -87,7 +86,7 @@ fun AssistScreen(container: AppContainer, actions: UiActions) {
                     }
                 }
                 if (id == RouterId.MobileAgents && status?.availability == Availability.NeedsPairing) {
-                    OutlinedButton(onClick = { actions.openApp(MobileAgentsGatewayContract.PACKAGE) }) { Text("Open MobileAgents to allow") }
+                    Button(onClick = actions.allowMobileAgents) { Text("Allow in MobileAgents") }
                 }
             }
         }

@@ -19,13 +19,16 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 
 /**
- * PROPOSED contract `ma-gateway/1` (docs/proposals/mobileagents-agent-gateway.md). MobileAgents does not implement it today:
- * its only exported component is the launcher activity. Until it does, this router reports [Availability.NoApi] and the
- * registry falls back. The client below is complete, so no Wearables change is needed once MobileAgents ships the service.
+ * MobileAgents' Agent Gateway, `ma-gateway/1` (MobileAgents ADR-014; docs/proposals/mobileagents-agent-gateway.md). It is a
+ * generic, owner-approved entry point: any app binds [ACTION_BIND], says HELLO, and may SUBMIT a text prompt once the owner has
+ * allowed it on MobileAgents' [ACTION_REQUEST_ACCESS] screen. The only capability is "ask" (text in, text out, no tools).
+ * MobileAgents builds without the gateway report [Availability.NoApi] and the registry falls back.
  */
 object MobileAgentsGatewayContract {
     const val PACKAGE = "com.mobileagents"
     const val ACTION_BIND = "com.mobileagents.action.BIND_AGENT_GATEWAY"
+    const val ACTION_REQUEST_ACCESS = "com.mobileagents.action.REQUEST_GATEWAY_ACCESS"
+    const val CAPABILITY_ASK = "ask"
     const val PROTOCOL = "ma-gateway/1"
 
     /** Messenger `what` codes. Every message carries one JSON string under [KEY_JSON]. */
@@ -37,18 +40,19 @@ object MobileAgentsGatewayContract {
     fun hello(clientPackage: String) = JSONObject()
         .put("protocol", PROTOCOL)
         .put("client", clientPackage)
-        .put("wants", org.json.JSONArray().put("agent_task").put("insight"))
         .toString()
 
-    fun submit(request: RouterRequest) = JSONObject()
+    /** Only the generic fields: MobileAgents knows nothing about wearables, so the summary travels inside the prompt. */
+    fun submit(clientPackage: String, request: RouterRequest) = JSONObject()
         .put("protocol", PROTOCOL)
-        .put("kind", if (request.capability == RouterCapability.AgentTask) "agent_task" else "insight")
-        .put("trigger", request.trigger)
+        .put("client", clientPackage)
+        .put("kind", CAPABILITY_ASK)
         .put("prompt", Prompts.user(request))
         .put("system", Prompts.SYSTEM)
-        .put("summary", JSONObject(request.summary.toJson()))
-        .apply { request.device?.let { put("device", it) } }
         .toString()
+
+    /** Error codes worth retrying on the next router or later; the rest are final for this request. */
+    val RETRYABLE = setOf("busy", "rate_limited", "timeout", "failed")
 }
 
 /** Binder seam: resolve and exchange one JSON message with the gateway. */
@@ -116,7 +120,7 @@ class MobileAgentsRouter(
             return@withContext RouterStatus(
                 id,
                 Availability.NoApi,
-                "MobileAgents is installed but doesn't offer an Agent Gateway for other apps yet (proposal ma-gateway/1).",
+                "This MobileAgents version has no Agent Gateway (ma-gateway/1). Update MobileAgents to use it here.",
             )
         }
         val current = signers(pkg)
@@ -133,16 +137,18 @@ class MobileAgentsRouter(
         }
         when (root.optString("status")) {
             "allowed" -> Unit
-            "pending" -> return@withContext RouterStatus(id, Availability.NeedsPairing, "Allow Wearables in MobileAgents.")
-            else -> return@withContext RouterStatus(id, Availability.NeedsPairing, "MobileAgents hasn't allowed Wearables.")
+            "pending" -> return@withContext RouterStatus(id, Availability.NeedsPairing, "Allow Wearables in MobileAgents to use it.")
+            else -> return@withContext RouterStatus(id, Availability.NeedsPairing, "MobileAgents hasn't allowed Wearables. Ask again to change that.")
         }
         if (pin == null) current.firstOrNull()?.let { store.put(PIN, it) }
         val caps = buildSet {
             val offered = root.optJSONArray("capabilities")
             for (i in 0 until (offered?.length() ?: 0)) {
-                when (offered!!.optString(i)) {
-                    "agent_task" -> add(RouterCapability.AgentTask)
-                    "insight" -> add(RouterCapability.Insight)
+                // "ask": MobileAgents answers with the owner's selected model, as text and without tools. It serves both a
+                // plain question and "Hand to an agent".
+                if (offered!!.optString(i) == MobileAgentsGatewayContract.CAPABILITY_ASK) {
+                    add(RouterCapability.Insight)
+                    add(RouterCapability.AgentTask)
                 }
             }
         }
@@ -151,12 +157,13 @@ class MobileAgentsRouter(
 
     override suspend fun handle(request: RouterRequest): RouterResult {
         val started = clock()
-        val reply = connector.exchange(MobileAgentsGatewayContract.MSG_SUBMIT, MobileAgentsGatewayContract.submit(request), SUBMIT_TIMEOUT_MS)
+        val reply = connector.exchange(MobileAgentsGatewayContract.MSG_SUBMIT, MobileAgentsGatewayContract.submit(clientPackage, request), SUBMIT_TIMEOUT_MS)
             ?: return RouterResult.Failure(id, "MobileAgents didn't answer in time.", true)
         val root = runCatching { JSONObject(reply) }.getOrNull()
             ?: return RouterResult.Failure(id, "MobileAgents sent an unreadable reply.", false)
         if (!root.optBoolean("ok")) {
-            return RouterResult.Failure(id, root.optString("message").ifEmpty { "MobileAgents declined the request." }, false)
+            val message = root.optString("message").ifEmpty { "MobileAgents declined the request." }
+            return RouterResult.Failure(id, message, root.optString("code") in MobileAgentsGatewayContract.RETRYABLE)
         }
         val text = root.optString("text").trim()
         return if (text.isEmpty()) {
@@ -168,7 +175,8 @@ class MobileAgentsRouter(
 
     private companion object {
         const val PIN = "ma.signer"
-        const val HELLO_TIMEOUT_MS = 2_000L
+        // Covers a cold start of MobileAgents (several seconds on a Fire tablet).
+        const val HELLO_TIMEOUT_MS = 10_000L
         const val SUBMIT_TIMEOUT_MS = 120_000L
     }
 }

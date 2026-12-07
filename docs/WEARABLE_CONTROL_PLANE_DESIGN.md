@@ -17,7 +17,7 @@ Build one wearable-specific product surface, not another model hub or distribute
 - **ModelMistress (MM):** remains the model catalog, model-serving, and inference authority. Clients use its documented authenticated API; they do not read model files or copy its bearer token into device firmware.
 - **Transferd:** remains the peer identity, pairing, encrypted transport, and route-failover authority for desktop/mobile pairing and authorized remote access. Use one-time invites and verify the peer fingerprint; do not invent a parallel long-lived pairing secret.
 - **ComputeFabric (CF):** remains the optional multi-node job and artifact system. Use its operation catalog to submit explicitly approved workloads; do not stream raw microphone/motion data to peers by default.
-- **MobileAgents (MA):** an independent Android agent app and an optional **router** for the Wearables app. It holds no wearable code. Wearables can use it only through an exported, owner-approved gateway that MA does not have yet; the proposed contract is [proposals/mobileagents-agent-gateway.md](proposals/mobileagents-agent-gateway.md).
+- **MobileAgents (MA):** an independent Android agent app and an optional **router** for the Wearables app. It holds no wearable code. Wearables uses it only through MA's generic, owner-approved Agent Gateway `ma-gateway/1` (MA ADR-014, branch `feat/agent-gateway`); summary in [proposals/mobileagents-agent-gateway.md](proposals/mobileagents-agent-gateway.md).
 
 This keeps firmware, device I/O, model inference, peer networking, and distributed scheduling in their current owners. The GUI composes them; it does not absorb or fork them.
 
@@ -146,7 +146,7 @@ The implemented `arp2040-jsonl` v1 profile is currently read-only telemetry over
 
 ### MobileAgents (router only, ADR 0003)
 
-- Superseded: no `:core:wearable`/`:feature:wearable` modules are added to MobileAgents. The Wearables app owns the device. MobileAgents may later expose the proposed `ma-gateway/1` bound service so Wearables can hand it a text task with an owner-approved, signer-pinned caller.
+- Superseded: no `:core:wearable`/`:feature:wearable` modules are added to MobileAgents. The Wearables app owns the device. MobileAgents exposes the generic `ma-gateway/1` bound service (MA ADR-014) so any allowed app, Wearables included, can ask it a text question with an owner-approved, signer-pinned caller.
 - If MobileAgents ever drives the device, it does so by asking Wearables, never by opening USB itself. Expose a narrow tool catalog (`device.status`, `sensor.start/stop`, `telemetry.snapshot`, etc.) only after firmware support exists. Device mutations require a visible confirmation and operation-bound authorization. No imported skill may execute code.
 - Reuse existing local chat/workflow context only when the owner selects it; do not make chat history the telemetry database.
 - Relevant current files are locally modified. Any implementation must preserve their diffs and tests; avoid broad formatting or reset operations.

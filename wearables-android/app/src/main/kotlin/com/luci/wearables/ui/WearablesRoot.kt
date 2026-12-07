@@ -55,6 +55,7 @@ enum class Destination(val label: String, val icon: ImageVector) {
 
 class UiActions(
     val pairModelMistress: () -> Unit,
+    val allowMobileAgents: () -> Unit,
     val openApp: (String) -> Unit,
     val shareCsv: () -> Unit,
 )

@@ -118,23 +118,43 @@ class RouterTest {
     }
 
     @Test fun mobileAgentsGatewayContract() = runTest {
-        val pending = ma(FakeGateway(true, "{\"protocol\":\"ma-gateway/1\",\"status\":\"pending\"}", null))
+        val pending = ma(FakeGateway(true, "{\"protocol\":\"ma-gateway/1\",\"status\":\"pending\",\"capabilities\":[]}", null))
         assertEquals(Availability.NeedsPairing, pending.probe().availability)
+        val denied = ma(FakeGateway(true, "{\"protocol\":\"ma-gateway/1\",\"status\":\"denied\"}", null))
+        assertEquals(Availability.NeedsPairing, denied.probe().availability)
         val gateway = FakeGateway(
             true,
-            "{\"protocol\":\"ma-gateway/1\",\"status\":\"allowed\",\"version\":\"0.2.0\",\"capabilities\":[\"agent_task\",\"insight\"]}",
-            "{\"ok\":true,\"text\":\"Logged a fall-check task.\",\"model\":\"gemma\"}",
+            "{\"protocol\":\"ma-gateway/1\",\"status\":\"allowed\",\"version\":\"0.1.0\",\"capabilities\":[\"ask\"]}",
+            "{\"protocol\":\"ma-gateway/1\",\"ok\":true,\"text\":\"Resting, it seems.\",\"model\":\"demo\"}",
         )
         val router = ma(gateway)
         val status = router.probe()
         assertEquals(Availability.Ready, status.availability)
-        assertTrue(RouterCapability.AgentTask in status.capabilities)
-        val answer = router.handle(request.copy(capability = RouterCapability.AgentTask)) as RouterResult.Answer
-        assertEquals("Logged a fall-check task.", answer.text)
+        assertEquals(setOf(RouterCapability.Insight, RouterCapability.AgentTask), status.capabilities)
+        assertEquals("0.1.0", status.version)
+        val hello = JSONObject(gateway.sent.first().second)
+        assertEquals("com.luci.wearables", hello.getString("client"))
+        val answer = router.handle(request) as RouterResult.Answer
+        assertEquals("Resting, it seems.", answer.text)
+        assertEquals("demo", answer.model)
         val submit = JSONObject(gateway.sent.last().second)
         assertEquals("ma-gateway/1", submit.getString("protocol"))
-        assertEquals("agent_task", submit.getString("kind"))
-        assertEquals("still", submit.getJSONObject("summary").getString("motion"))
+        assertEquals("com.luci.wearables", submit.getString("client"))
+        assertEquals("ask", submit.getString("kind"))
+        assertTrue(submit.getString("prompt").contains("\"motion\":\"still\""))
+        // Generic contract only: no wearable-specific fields are sent to MobileAgents.
+        assertEquals(setOf("protocol", "client", "kind", "prompt", "system"), submit.keys().asSequence().toSet())
+    }
+
+    @Test fun mobileAgentsGatewayErrors() = runTest {
+        val allowed = "{\"protocol\":\"ma-gateway/1\",\"status\":\"allowed\",\"capabilities\":[\"ask\"]}"
+        val busy = ma(FakeGateway(true, allowed, "{\"ok\":false,\"code\":\"busy\",\"message\":\"A request from this app is already running.\"}"))
+        val retry = busy.handle(request) as RouterResult.Failure
+        assertTrue(retry.retryable)
+        val refused = ma(FakeGateway(true, allowed, "{\"ok\":false,\"code\":\"not_allowed\",\"message\":\"No.\"}"))
+        val final = refused.handle(request) as RouterResult.Failure
+        assertEquals("No.", final.message)
+        assertTrue(!final.retryable)
     }
 
     @Test fun registryFallsBackInOrderAndAlwaysAnswers() = runTest {
@@ -154,7 +174,7 @@ class RouterTest {
     @Test fun registryPrefersFirstReadyAndHonoursToggles() = runTest {
         val http = FakeHttp()
         val up = mm(http).also { it.savePairing("http://127.0.0.1:8080", KEY) }
-        val maReady = ma(FakeGateway(true, "{\"protocol\":\"ma-gateway/1\",\"status\":\"allowed\",\"capabilities\":[\"insight\"]}", "{\"ok\":true,\"text\":\"From MA\"}"))
+        val maReady = ma(FakeGateway(true, "{\"protocol\":\"ma-gateway/1\",\"status\":\"allowed\",\"capabilities\":[\"ask\"]}", "{\"ok\":true,\"text\":\"From MA\"}"))
         var mmOn = true
         val registry = RouterRegistry(listOf(up, maReady, OnDeviceRouter()), order = { listOf(RouterId.ModelMistress, RouterId.MobileAgents) }, enabled = { it != RouterId.ModelMistress || mmOn })
         assertEquals(RouterId.ModelMistress, registry.route(request).result.router)

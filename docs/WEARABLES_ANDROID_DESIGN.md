@@ -23,7 +23,7 @@
             │ ui/ (Compose: Device · Live · Board · Assist · Settings)                   │
             │                          │                                                 │
             │ router/AssistController ─► RouterRegistry ─┬─► ModelMistressRouter ──HTTP──┼─► 127.0.0.1 (MM server)
-            │                                            ├─► MobileAgentsRouter ─Messenger┼─► com.mobileagents (proposed)
+            │                                            ├─► MobileAgentsRouter ─Messenger┼─► com.mobileagents (ma-gateway/1)
             │                                            └─► OnDeviceRouter              │
             └────────────────────────────────────────────────────────────────────────────┘
 ```
@@ -51,15 +51,15 @@ interface WearableRouter {
 }
 ```
 
-- **Discovery:** package visibility through `<queries>` (MM router and app packages, the MM PAIR action, `com.mobileagents` and the proposed gateway action). Probing is lazy (when Assist opens, on refresh, and before a request) and never on the UI thread.
+- **Discovery:** package visibility through `<queries>` (MM router and app packages, the MM PAIR action, `com.mobileagents`, and MA's gateway bind and access-request actions). Probing is lazy (when Assist opens, on refresh, and before a request) and never on the UI thread.
 - **Availability:** `NotInstalled`, `NoApi` (installed but no callable contract), `NeedsPairing`, `SignerMismatch`, `Unreachable`, `Ready`. Each maps to one plain sentence and, where possible, one button (Pair, Open ModelMistress, Open MobileAgents).
 - **Capability negotiation:** `Insight` (answer a question from a summary) and `AgentTask` (hand to an agent). MM offers `Insight` once `/v1/health` reports at least one model and `/mm/v1/capabilities` accepts the key; MA advertises its capabilities in the HELLO reply. The on-device router offers `Insight` only.
 - **Selection and fallback:** `RouterRegistry` walks the owner's order (default ModelMistress → MobileAgents, then On this tablet), skips disabled or incapable routers, and falls through on a non-ready status or a retryable failure. The answer shows which router answered and the trail of attempts. On this tablet is always last and always answers, so Assist never dead-ends.
 - **Security:**
   - ModelMistress: pairing only through MM's own owner-approved PAIR activity, launched with `setPackage("com.modelmistress.router")`. The result is accepted only if the base URL is a loopback origin (`127.0.0.1`/`localhost`, http) and the key matches `[A-Za-z0-9_-]{16,256}`. The key is sealed with the Keystore. The router package's signing certificate digest is pinned on first pairing; a different signer later blocks use until the owner re-pairs. Cleartext is allowed only to loopback (network security config). A 401 sets `NeedsPairing`.
-  - MobileAgents: explicit `setPackage` bind, signer pin on first `allowed` HELLO, MA-side approval (see the proposal).
+  - MobileAgents: explicit `setPackage` bind; MA identifies the caller by Binder UID and signing certificate and requires the owner's Allow on its own screen (opened from Wearables' **Allow in MobileAgents** button); Wearables pins MA's signer on the first `allowed` HELLO. Only generic fields are sent (`client`, `kind: ask`, `prompt`, `system`).
   - Routers never get device keys, never send commands to the board, and receive only the motion summary unless "Share raw samples" is on (then the last 100 samples as CSV, capped at 6 KB).
-- **Contracts:** MM's is existing; MA's is proposed in [proposals/mobileagents-agent-gateway.md](proposals/mobileagents-agent-gateway.md); optional MM improvements in [proposals/modelmistress-router-additions.md](proposals/modelmistress-router-additions.md).
+- **Contracts:** MM's is existing; MA's is implemented on MA's `feat/agent-gateway` branch (ADR-014), summarized in [proposals/mobileagents-agent-gateway.md](proposals/mobileagents-agent-gateway.md); optional MM improvements in [proposals/modelmistress-router-additions.md](proposals/modelmistress-router-additions.md).
 
 ## 4. Data flow
 

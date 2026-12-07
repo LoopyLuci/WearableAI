@@ -60,4 +60,6 @@ Still to do (physical): steps 2-5 above (move the board to the OTG adapter, allo
 | Screens | Device, Live, Board, Assist, Settings render at 800x1280 dp; Settings auto-picked the Lite profile (5 fps, 600 samples) for this tablet |
 | Routers | ModelMistress "Not installed", MobileAgents "No API yet", On this tablet "Ready"; a question was answered by the on-device fallback |
 
+Update, 8:30 PM ET: ModelMistress router installed (ARMv8.0 engine rebuild) and paired, Assist answered through ModelMistress; MobileAgents `feat/agent-gateway` installed and Wearables allowed, Assist answered through MobileAgents (demo mode). Both show "Ready".
+
 Still to do (physical): steps 2-6 with Wearables as the app.

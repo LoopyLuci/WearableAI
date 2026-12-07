@@ -19,6 +19,7 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.luci.wearables.data.CsvExport
+import com.luci.wearables.router.MobileAgentsGatewayContract
 import com.luci.wearables.router.ModelMistressContract
 import com.luci.wearables.service.LinkState
 import com.luci.wearables.ui.UiActions
@@ -43,6 +44,12 @@ class MainActivity : ComponentActivity() {
         container.assist.refresh()
     }
 
+    private val allowAgents = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val allowed = result.resultCode == RESULT_OK
+        Toast.makeText(this, if (allowed) "MobileAgents allowed Wearables" else "MobileAgents wasn't allowed", Toast.LENGTH_SHORT).show()
+        container.assist.refresh()
+    }
+
     private val notifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -50,6 +57,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val actions = UiActions(
             pairModelMistress = ::startRouterPairing,
+            allowMobileAgents = ::requestAgentsAccess,
             openApp = ::openApp,
             shareCsv = ::shareCsv,
         )
@@ -93,6 +101,16 @@ class MainActivity : ComponentActivity() {
             pairRouter.launch(intent)
         } catch (_: ActivityNotFoundException) {
             Toast.makeText(this, "ModelMistress Router isn't installed", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    /** MobileAgents shows the owner which app asks (the platform's calling package) and returns RESULT_OK on Allow. */
+    private fun requestAgentsAccess() {
+        val intent = Intent(MobileAgentsGatewayContract.ACTION_REQUEST_ACCESS).setPackage(MobileAgentsGatewayContract.PACKAGE)
+        try {
+            allowAgents.launch(intent)
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(this, "This MobileAgents version can't allow other apps yet", Toast.LENGTH_SHORT).show()
         }
     }
 

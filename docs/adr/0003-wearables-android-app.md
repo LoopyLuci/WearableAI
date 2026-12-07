@@ -18,7 +18,7 @@ Facts that shape the decision (read from the MA and MM sources on 2026-12-06; ne
 2. **MA gets no wearable code.** The prototype files in MA's working tree are superseded; removing them is the owner's call.
 3. **Routers, not hosts.** Wearables sends *questions about the wearable data* to a router and shows the answer. A router is selected by a registry: owner-chosen priority order, per-router on/off, capability match, automatic fallthrough, and an on-device fallback that always answers. Routers never receive device keys and never talk to the board.
    - **ModelMistress:** uses MM's existing, owner-approved PAIR activity and `POST /v1/chat/completions` on loopback only. The router package's signer is pinned on first use.
-   - **MobileAgents:** uses a *proposed* contract, `ma-gateway/1` (`docs/proposals/mobileagents-agent-gateway.md`). Until MA ships it, Wearables shows MA as "No API yet" and falls through. The client side is implemented and unit-tested, so no Wearables release is needed when MA adds it.
+   - **MobileAgents:** uses MA's generic, owner-approved Agent Gateway, `ma-gateway/1` (MA ADR-014, branch `feat/agent-gateway`; summary in `docs/proposals/mobileagents-agent-gateway.md`). MA builds without it show "No API yet" and Wearables falls through.
    - **On this tablet:** a deterministic summary of the motion features; no network, always available.
 4. **Privacy default:** only a derived motion summary leaves Wearables. Raw samples (the last 100) are sent only if the owner turns on "Share raw samples".
 5. **minSdk 26** (Kindle Fire HD 10 2019+ is API 28): adaptive icons, notification channels, and `java.time` without desugaring. Android Keystore AES-GCM (API 23+) seals keys; BouncyCastle provides X25519 and BLAKE2b identically on every API level.
@@ -27,5 +27,5 @@ Facts that shape the decision (read from the MA and MM sources on 2026-12-06; ne
 
 - One more app to build and install; Studio's Kindle tab builds, installs and opens it, and CI builds it (`android-wearables`).
 - The board protocol has three clients (Studio, Wearables, the firmware tests), all held to `arp-2040/tests/vectors/command_protocol_v1.json`.
-- MA and MM evolve independently. Wearables depends only on MM's documented PAIR + HTTP contract and on MA's future gateway; both are probed at runtime and degrade to a clear status ("Not installed", "No API yet", "Allow Wearables in …", "Signed by a different key").
+- MA and MM evolve independently. Wearables depends only on MM's documented PAIR + HTTP contract and on MA's generic Agent Gateway (`ma-gateway/1`); both are probed at runtime and degrade to a clear status ("Not installed", "No API yet", "Allow Wearables in …", "Signed by a different key").
 - MM has no exported way for another app to start its server and no key-rotation signal; Wearables handles both by showing "Open ModelMistress" and re-pairing on 401. A small proposal for MM is in `docs/proposals/modelmistress-router-additions.md`.

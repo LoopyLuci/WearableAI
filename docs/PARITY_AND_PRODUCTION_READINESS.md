@@ -21,7 +21,7 @@ Key: ✅ implemented and tested · 🟡 partial · ❌ not implemented · — no
 
 Parity gaps worth closing first, in order of value:
 
-1. **Wearables app on real OTG:** the command channel and pairing are implemented and vector-tested in `wearables-android/`; run them on the board through the Kindle's OTG adapter (`docs/KINDLE_OTG_TEST.md`). MobileAgents gets no device code; it would need the proposed `ma-gateway/1` service to act as a router (`docs/proposals/mobileagents-agent-gateway.md`).
+1. **Wearables app on real OTG:** the command channel and pairing are implemented and vector-tested in `wearables-android/`; run them on the board through the Kindle's OTG adapter (`docs/KINDLE_OTG_TEST.md`). MobileAgents gets no device code; it acts as a router through its generic `ma-gateway/1` Agent Gateway (MA branch `feat/agent-gateway`, verified on the Kindle 2026-12-06; `docs/proposals/mobileagents-agent-gateway.md`). ModelMistress is installed and paired on the Kindle (locally rebuilt ARMv8.0 engine).
 2. **Live TransferDaemon validation:** see `docs/TRANSFERD_INTEGRATION.md`.
 3. **Browser preview:** remains UI-only by design. Every integration depends on native secrets and serial access.
 
