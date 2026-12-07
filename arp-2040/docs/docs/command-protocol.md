@@ -1,6 +1,6 @@
 # ARP-2040 command channel, version 1
 
-**Status:** Implemented in firmware 0.3.0, Studio, the host MCP server (read-only queries) and the Python simulator. Host-tested, and flashed and validated end to end on a real board through Studio on 2026-12-06, including pairing, authenticated commands, reset and strict mode (see "Hardware validation").
+**Status:** Implemented in firmware 0.4.0 (calibration ops added; 0.3.0 had the rest), Studio, the host MCP server (read-only queries) and the Python simulator. Host-tested, and flashed and validated end to end on a real board through Studio on 2026-12-06, including pairing, authenticated commands, reset and strict mode (see "Hardware validation").
 
 The command channel lets a host send commands to the Nano RP2040 Connect over the same USB CDC link that carries `arp2040-jsonl` v1 telemetry, without changing or interrupting the telemetry contract. The decision record is `docs/adr/0001-device-command-channel.md`, and the pairing defaults are in `docs/adr/0002-device-pairing-defaults.md`.
 
@@ -63,6 +63,31 @@ Events: `pair_confirmed`, `pair_expired`, `pair_cancelled`, `pairings_reset`, `r
 | `reset_pairings` | none (USB only) | Requests a reset. Returns `confirm`, a single-use `reset_nonce`, `hold_ms`, `timeout_ms` |
 | `reset_confirm` | `reset_nonce`, same USB session; refused in strict mode | Clears all pairings and rotates the device identity. In strict mode only the 5 s face-down hold completes the reset |
 | `set_confirm_mode` | paired + challenge + MAC (USB only) | `mode`: `host` or `face_down`. Stored in the last flash sector; returns `confirm_mode` and `persisted` |
+| `cal_get` | none | The board's calibration (see below) with `rev`, `default` and `persisted` (0.4.0) |
+| `cal_set` | paired + challenge + MAC | Partial update: any of the calibration members below, plus `persist` (default `true`). Every value is validated (`bad_args` otherwise); unknown members are rejected. Returns the new calibration. A `rate_hz` change also sets the stream rate (0.4.0) |
+| `cal_reset` | paired + challenge + MAC | Restores every calibration default (stream rate 20 Hz) and stores that (0.4.0) |
+
+### Calibration (firmware 0.4.0)
+
+```json
+{"rev":3,"ab":[0.01200,-0.00400,0.03100],"as":[1.00100,0.99800,0.98700],"gb":[0.4200,-0.1500,0.0800],"mount":"+x+y+z",
+ "lpf_hz":0.00,"rate_hz":20,"roll0":0.00,"pitch0":0.00,"stride_m":0.000,"height_cm":0,"speed_scale":1.000,"default":false,"persisted":true}
+```
+
+| member | range | applied by | meaning |
+|---|---|---|---|
+| `ab` | each ±0.5 g | board | accelerometer offset, subtracted from the raw reading |
+| `as` | each 0.8–1.25 | board | accelerometer scale, multiplied after the offset |
+| `gb` | each ±50 °/s | board | gyro bias, subtracted |
+| `mount` | signed axis permutation with determinant +1, e.g. `"-y+x+z"` | board | body axis i = sign × board axis; body frame is x forward, y left, z up |
+| `lpf_hz` | 0 (off) or up to 25 | board | first-order low-pass cut-off on the 104 Hz sensor data |
+| `rate_hz` | 5, 10, 20, 50 | board | stream rate used after boot |
+| `roll0`, `pitch0` | ±180, ±90 degrees | hosts | angle reference subtracted from tilt |
+| `height_cm` | 0 (unset) or 50–250 | hosts | user height, for the estimated stride (0.414 × height) |
+| `stride_m` | 0 (unset) or 0.2–2.5 m | hosts | calibrated stride |
+| `speed_scale` | 0.5–2 | hosts | speed correction factor |
+
+The board's pipeline is `board = (raw − ab) × as` (gyro: `raw − gb`), then `mount`, then the low-pass, then the ±4 g / ±2000 °/s clamp. The face-down gesture uses the calibrated board-frame Z. `capabilities` adds `"cal_rev"` (raised on every change since boot, so hosts can re-read) and `"calibrated"` (not all defaults). The record is stored with the confirmation mode in the settings sector (record v2, FNV-1a check; v1 records still load). Studio's Firmware → Clear device settings erases both. `info` lists 15 ops; its reply is up to about 530 bytes, so hosts must accept device lines up to 1024 bytes (Studio and Wearables do). See `docs/CALIBRATION.md` and ADR 0004.
 
 ## Authentication
 
@@ -71,7 +96,7 @@ Events: `pair_confirmed`, `pair_expired`, `pair_cancelled`, `pairings_reset`, `r
 - **Comparison code:** `BLAKE2b-256("arp2040-pair-code-v1" ‖ host_pub ‖ device_pub)[0..4]` as a big-endian integer mod 10^6, shown with 6 digits. Studio recomputes it and aborts if it doesn't match the device's value. Confirmation (firmware 0.3.0, ADR 0002 revised 2026-12-04): by default (`confirm_mode:"host"`) the user confirms in Studio and Studio sends `pair_confirm`. The board accepts it only over USB and only in the USB session (CDC DTR connection) that sent `pair_begin`; a disconnect cancels pending pairings and resets. In strict mode (`face_down`) the board must also be held face down (accelerometer Z ≤ -0.8 g for 1.5 s; 5 s for a reset). Future radio clients with a display compare the code instead.
 - **Command MAC:** the `mac` member must be the final member, written exactly as `,"mac":"<64 lowercase hex>"}`. `mac = BLAKE2b-256(key = K, "arp2040-cmd-v1\n" ‖ prefix)`, where `prefix` is every byte of the line before `,"mac":"`. Verification is byte-exact, so no JSON canonicalization is needed. Comparisons run in constant time.
 - **Replay protection:** an authenticated command must carry the current challenge nonce. The nonce is consumed before the MAC is checked (one attempt per challenge) and expires after 30 s. `pair_confirm` instead uses the single-use `pair_nonce`. A bad proof abandons the pending pairing.
-- **Persistence:** device pairings are held **in RAM only** in v1, and a power cycle clears them. Only the confirmation mode is stored, in a checksummed record in the last 4 KB flash sector (`0x10FFF000`), far above any firmware image. Studio's Firmware → Clear device settings erases that sector from the bootloader, which returns the board to Studio confirmation without the gesture. Studio stores its host identity and pairing keys as JSON in its app data folder; protecting them with OS key storage (DPAPI/Keychain/libsecret) is a follow-up.
+- **Persistence:** device pairings are held **in RAM only** in v1, and a power cycle clears them. Only the confirmation mode and the calibration are stored, in a checksummed record in the last 4 KB flash sector (`0x10FFF000`), far above any firmware image. Studio's Firmware → Clear device settings erases that sector from the bootloader, which returns the board to Studio confirmation without the gesture. Studio stores its host identity and pairing keys as JSON in its app data folder; protecting them with OS key storage (DPAPI/Keychain/libsecret) is a follow-up.
 
 ## Implementations and tests
 
