@@ -388,6 +388,7 @@ export default function App() {
     () => localStorage.getItem('arp2040-firmware-source') ?? '',
   );
   const [firmwareBuilding, setFirmwareBuilding] = useState(false);
+  const [wearablesPath, setWearablesPath] = useState(() => localStorage.getItem('arp2040-wearables-path') ?? '');
   const [mobileAgentsPath, setMobileAgentsPath] = useState(
     () => localStorage.getItem('arp2040-mobileagents-path') ?? '',
   );
@@ -473,6 +474,9 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem('arp2040-mobileagents-path', mobileAgentsPath);
   }, [mobileAgentsPath]);
+  useEffect(() => {
+    localStorage.setItem('arp2040-wearables-path', wearablesPath);
+  }, [wearablesPath]);
 
   useEffect(() => {
     localStorage.setItem('arp2040-computefabric-url', computeFabricUrl);
@@ -767,7 +771,7 @@ export default function App() {
     }
   }, [tauriReady, transferdControlPath]);
 
-  const runKindleTests = useCallback(async () => {
+  const runMobileAgentsTests = useCallback(async () => {
     if (!tauriReady || !mobileAgentsPath.trim() || !selectedAndroidSerial) return;
     setInstrumentationRunning(true);
     setInstrumentationOutput('Running the isolated MobileAgents instrumentation suite on the selected Android device...');
@@ -1117,7 +1121,7 @@ export default function App() {
                   firmware: 'Back up, update and restore the board. Every write is verified and rolled back automatically if the board does not come back.',
                   validation: 'Run the full hardware suite on the connected board, pairing included, and keep the results.',
                   services: 'Start, stop and check ComputeFabric, TransferDaemon and ModelMistress; pair ComputeFabric nodes.',
-                  kindle: 'Prepare the Kindle for the OTG test, install MobileAgents and collect the report over ADB.',
+                  kindle: 'Prepare the Kindle for the OTG test, build and install the Wearables app and collect the report over ADB.',
                   doctor: 'One click to check tools, the board, services and models, and repair what Studio can.',
                 }[tab as 'firmware']}
               </p>
@@ -1164,7 +1168,7 @@ export default function App() {
           )}
           {visited.has('kindle') && (
             <div style={{ display: tab === 'kindle' ? 'block' : 'none' }}>
-              <KindlePanel active={tab === 'kindle'} mobileAgentsPath={mobileAgentsPath} />
+              <KindlePanel active={tab === 'kindle'} wearablesPath={wearablesPath} />
             </div>
           )}
           {visited.has('doctor') && (
@@ -1430,8 +1434,9 @@ export default function App() {
             <div>
               <h3 style={{ marginTop: 0 }}>Hardware &amp; CLI validation</h3>
               <p style={{ color: '#aab6c8' }}>
-                Runs fixed, read-only Arduino CLI and ADB discovery commands. Kindle tests use the isolated
-                MobileAgents Gradle gate; no free-form shell command is executed.
+                Runs fixed, read-only Arduino CLI and ADB discovery commands. MobileAgents' own instrumentation
+                suite runs through its isolated Gradle gate; no free-form shell command is executed. The wearable's
+                Android app is Wearables (Kindle tab), not MobileAgents.
               </p>
               <button type="button" disabled={!tauriReady || inventoryLoading} onClick={inspectHostDevices}>
                 {inventoryLoading ? 'Inspecting devices…' : 'Inspect Arduino and Android devices'}
@@ -1457,8 +1462,8 @@ export default function App() {
                   </section>
                 </div>
               )}
-              <section aria-label="Kindle instrumentation test" style={{ marginTop: 20, background: '#111827', border: '1px solid #263244', borderRadius: 8, padding: 16, maxWidth: 840 }}>
-                <h4 style={{ marginTop: 0 }}>Run Kindle instrumentation tests</h4>
+              <section aria-label="MobileAgents instrumentation test" style={{ marginTop: 20, background: '#111827', border: '1px solid #263244', borderRadius: 8, padding: 16, maxWidth: 840 }}>
+                <h4 style={{ marginTop: 0 }}>Run MobileAgents instrumentation tests</h4>
                 <label htmlFor="mobileagents-project-path" style={{ display: 'block', marginBottom: 4 }}>
                   MobileAgents project folder
                 </label>
@@ -1492,7 +1497,7 @@ export default function App() {
                 <button
                   type="button"
                   disabled={!tauriReady || instrumentationRunning || !mobileAgentsPath.trim() || !selectedAndroidSerial}
-                  onClick={runKindleTests}
+                  onClick={runMobileAgentsTests}
                 >
                   {instrumentationRunning ? 'Running device tests…' : 'Run connected-device test suite'}
                 </button>
@@ -1870,7 +1875,11 @@ export default function App() {
                 </article>
                 <article style={{ background: '#111827', border: '1px solid #263244', borderRadius: 8, padding: 12 }}>
                   <h4 style={{ marginTop: 0 }}>MobileAgents</h4>
-                  <p>The CLI screen runs the fixed, offline connected-device instrumentation workflow on a selected ADB device.</p>
+                  <p>The CLI screen runs MobileAgents' fixed, offline connected-device instrumentation workflow on a selected ADB device. MobileAgents is a router the Wearables app can use, not the wearable host.</p>
+                </article>
+                <article style={{ background: '#111827', border: '1px solid #263244', borderRadius: 8, padding: 12 }}>
+                  <h4 style={{ marginTop: 0 }}>Wearables (Android)</h4>
+                  <p>The wearable's own Android app (com.luci.wearables, wearables-android). The Kindle tab builds, installs and opens it, and collects its OTG report.</p>
                 </article>
               </div>
             </div>
@@ -1947,7 +1956,15 @@ export default function App() {
                   placeholder="Path to arp-2040\\firmware"
                   style={{ width: '100%', boxSizing: 'border-box', marginBottom: 10 }}
                 />
-                <label htmlFor="settings-mobileagents-path" style={{ display: 'block', marginBottom: 4 }}>MobileAgents project folder</label>
+                <label htmlFor="settings-wearables-path" style={{ display: 'block', marginBottom: 4 }}>Wearables app project folder</label>
+                <input
+                  id="settings-wearables-path"
+                  value={wearablesPath}
+                  onChange={(event) => setWearablesPath(event.target.value)}
+                  placeholder="Found automatically (WearableAI\wearables-android)"
+                  style={{ width: '100%', boxSizing: 'border-box', marginBottom: 10 }}
+                />
+                <label htmlFor="settings-mobileagents-path" style={{ display: 'block', marginBottom: 4 }}>MobileAgents project folder (instrumentation tests)</label>
                 <input
                   id="settings-mobileagents-path"
                   value={mobileAgentsPath}
@@ -1983,6 +2000,7 @@ export default function App() {
                   setTelemetryHistory(600);
                   setFirmwareSourcePath('');
                   setMobileAgentsPath('');
+                  setWearablesPath('');
                   setComputeFabricUrl('http://127.0.0.1:7878');
                   setTransferdControlPath('');
                   setSizes({ left: 240, right: 300 });

@@ -1,9 +1,10 @@
 //! Kindle (Fire tablet) support for the USB-host (OTG) test, all over ADB: readiness checks,
-//! installing a locally built MobileAgents debug APK, wireless ADB so the Kindle's only USB port
-//! is free for the OTG adapter, and collecting the post-test report. Ported from
-//! `tools/kindle-otg-check.ps1`; nothing on the tablet is changed except by an explicit install.
+//! building and installing the Wearables app (`wearables-android/`, package `com.luci.wearables`),
+//! wireless ADB so the Kindle's only USB port is free for the OTG adapter, and collecting the
+//! post-test report. Ported from `tools/kindle-otg-check.ps1`; nothing on the tablet is changed
+//! except by an explicit install. MobileAgents is not the wearable host (ADR 0003).
 
-use crate::board::{quiet_command, run_streaming};
+use crate::board::{quiet_command, run_streaming, run_streaming_env};
 use crate::jobs;
 use crate::tools::locate_adb;
 use serde::Serialize;
@@ -12,7 +13,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, UNIX_EPOCH};
 use tauri::{AppHandle, Manager};
 
-pub const MOBILEAGENTS_PACKAGE: &str = "com.mobileagents";
+pub const WEARABLES_PACKAGE: &str = "com.luci.wearables";
+pub const WEARABLES_ACTIVITY: &str = "com.luci.wearables/.MainActivity";
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -114,10 +116,10 @@ fn device_report(adb: &Path, serial: &str) -> Value {
     let api = shell(adb, serial, &["getprop", "ro.build.version.sdk"]);
     let release = shell(adb, serial, &["getprop", "ro.build.version.release"]);
     let usb_host = shell(adb, serial, &["pm", "has-feature", "android.hardware.usb.host"]);
-    let packages = shell(adb, serial, &["pm", "list", "packages", MOBILEAGENTS_PACKAGE]);
-    let installed = packages.lines().any(|l| l.trim() == format!("package:{MOBILEAGENTS_PACKAGE}"));
+    let packages = shell(adb, serial, &["pm", "list", "packages", WEARABLES_PACKAGE]);
+    let installed = packages.lines().any(|l| l.trim() == format!("package:{WEARABLES_PACKAGE}"));
     let version = if installed {
-        shell(adb, serial, &["dumpsys", "package", MOBILEAGENTS_PACKAGE])
+        shell(adb, serial, &["dumpsys", "package", WEARABLES_PACKAGE])
             .lines()
             .find_map(|l| l.trim().strip_prefix("versionName=").map(str::to_owned))
     } else {
@@ -132,8 +134,8 @@ fn device_report(adb: &Path, serial: &str) -> Value {
         "androidRelease": release,
         "usbHost": usb_host == "true",
         "usbHostRaw": usb_host,
-        "mobileAgents": if installed { "installed" } else { "not installed" },
-        "mobileAgentsVersion": version,
+        "wearables": if installed { "installed" } else { "not installed" },
+        "wearablesVersion": version,
         "portModes": port_mode_lines(&usb),
         "wifiIp": ip,
         "ready": usb_host == "true" && installed,
@@ -162,18 +164,29 @@ fn modified_ms(path: &Path) -> u64 {
         .unwrap_or(0)
 }
 
-/// Candidate MobileAgents project folders: the configured one, then `<drive>:\Projects\MobileAgents`.
-pub fn mobileagents_roots(hint: Option<&str>) -> Vec<PathBuf> {
+/// Candidate Wearables project folders (the Gradle root that holds `gradlew.bat`): the configured
+/// one, the `wearables-android` folder next to Studio in this repository, then
+/// `<drive>:\Projects\WearableAI\wearables-android`.
+pub fn wearables_roots(hint: Option<&str>) -> Vec<PathBuf> {
     let mut roots = Vec::new();
+    let push = |candidate: PathBuf, roots: &mut Vec<PathBuf>| {
+        if candidate.join("settings.gradle.kts").is_file() && !roots.contains(&candidate) {
+            roots.push(candidate);
+        }
+    };
     if let Some(hint) = hint.map(str::trim).filter(|h| !h.is_empty()) {
-        roots.push(PathBuf::from(hint));
+        let hinted = PathBuf::from(hint);
+        push(hinted.join("wearables-android"), &mut roots);
+        push(hinted, &mut roots);
+    }
+    for start in [std::env::current_exe().ok(), std::env::current_dir().ok()].into_iter().flatten() {
+        for ancestor in start.ancestors().take(8) {
+            push(ancestor.join("wearables-android"), &mut roots);
+        }
     }
     if cfg!(windows) {
         for letter in b'C'..=b'Z' {
-            let candidate = PathBuf::from(format!("{}:\\Projects\\MobileAgents", letter as char));
-            if candidate.is_dir() && !roots.contains(&candidate) {
-                roots.push(candidate);
-            }
+            push(PathBuf::from(format!("{}:\\Projects\\WearableAI\\wearables-android", letter as char)), &mut roots);
         }
     }
     roots
@@ -202,10 +215,8 @@ pub fn installable(path: &Path) -> bool {
 #[tauri::command]
 pub fn kindle_find_apks(project_path: Option<String>) -> Vec<ApkCandidate> {
     let mut found = Vec::new();
-    for root in mobileagents_roots(project_path.as_deref()) {
-        for sub in [root.join(".build"), root.join("app").join("build").join("outputs")] {
-            collect_apks(&sub, 6, &mut found);
-        }
+    for root in wearables_roots(project_path.as_deref()) {
+        collect_apks(&root.join("app").join("build").join("outputs").join("apk"), 3, &mut found);
     }
     found.retain(|p| installable(p));
     found.sort();
@@ -243,13 +254,13 @@ pub fn kindle_install(app: AppHandle, serial: String, apk_path: String) -> Resul
     check_serial(&serial)?;
     let apk = PathBuf::from(&apk_path);
     if !apk.is_file() || !installable(&apk) {
-        return Err("Choose a MobileAgents debug APK from the list.".into());
+        return Err("Choose a Wearables debug APK from the list.".into());
     }
     jobs::start(
         &app,
         "kindle-install",
-        "Install MobileAgents on the Kindle",
-        &["Check the tablet", "Install the APK", "Verify"],
+        "Install and open Wearables on the Kindle",
+        &["Check the tablet", "Install the APK", "Verify", "Open Wearables"],
         false,
         move |_app, job| {
             let adb = adb()?;
@@ -268,12 +279,73 @@ pub fn kindle_install(app: AppHandle, serial: String, apk_path: String) -> Resul
             job.step_done("Install the APK", true, "");
             job.step("Verify");
             let after = device_report(&adb, &serial);
-            let ok = after["mobileAgents"] == "installed";
-            job.step_done("Verify", ok, after["mobileAgentsVersion"].as_str().unwrap_or("").to_owned());
+            let ok = after["wearables"] == "installed";
+            job.step_done("Verify", ok, after["wearablesVersion"].as_str().unwrap_or("").to_owned());
             if !ok {
                 return Err("The package is not listed after the install.".into());
             }
+            job.step("Open Wearables");
+            let started = adb_output(&adb, &["-s", &serial, "shell", "am", "start", "-W", "-n", WEARABLES_ACTIVITY], Duration::from_secs(30))
+                .unwrap_or_default();
+            job.log(started.trim());
+            std::thread::sleep(Duration::from_secs(2));
+            let pid = shell(&adb, &serial, &["pidof", WEARABLES_PACKAGE]);
+            let running = !pid.is_empty() && pid.chars().all(|c| c.is_ascii_digit() || c == ' ');
+            job.step_done("Open Wearables", running, if running { format!("running (pid {pid})") } else { "not running".to_owned() });
+            if !running {
+                return Err("Wearables did not stay open after launch. Collect the report to see the tablet's log.".into());
+            }
             Ok(after)
+        },
+    )
+}
+
+/// Builds the Wearables debug APK with the project's Gradle wrapper (`assembleDebug`), so the
+/// Install card always has a fresh build without a terminal.
+#[tauri::command]
+pub fn kindle_build_wearables(app: AppHandle, project_path: Option<String>) -> Result<u64, String> {
+    let root = wearables_roots(project_path.as_deref())
+        .into_iter()
+        .next()
+        .ok_or("The Wearables project (wearables-android) was not found. Set the WearableAI folder in Settings.")?;
+    let wrapper = root.join(if cfg!(windows) { "gradlew.bat" } else { "gradlew" });
+    if !wrapper.is_file() {
+        return Err(format!("{} has no Gradle wrapper.", root.display()));
+    }
+    jobs::start(
+        &app,
+        "kindle-build",
+        "Build the Wearables app",
+        &["Build the debug APK", "Find the APK"],
+        false,
+        move |_app, job| {
+            job.step("Build the debug APK");
+            job.log(format!("Project: {}. The first build downloads Gradle dependencies and can take several minutes.", root.display()));
+            // A stray quote in a PATH entry breaks the JVM's command line on Windows; pass a cleaned copy.
+            let path = std::env::var_os("PATH")
+                .map(|value| std::env::join_paths(std::env::split_paths(&value).map(|p| PathBuf::from(p.to_string_lossy().trim_matches('"').to_owned()))).unwrap_or(value))
+                .unwrap_or_default();
+            let output = run_streaming_env(
+                job,
+                &wrapper,
+                &[":app:assembleDebug", "--console=plain", "--no-daemon"],
+                &[("PATH", path.as_os_str())],
+                Some(&root),
+                Duration::from_secs(1800),
+            )?;
+            let ok = output.contains("BUILD SUCCESSFUL");
+            job.step_done("Build the debug APK", ok, if ok { "BUILD SUCCESSFUL" } else { "Gradle reported a failure" });
+            if !ok {
+                return Err("The Wearables build failed. See the log above.".into());
+            }
+            job.step("Find the APK");
+            let apk = root.join("app").join("build").join("outputs").join("apk").join("debug").join("app-debug.apk");
+            let found = apk.is_file();
+            job.step_done("Find the APK", found, apk.display().to_string());
+            if !found {
+                return Err("The build finished but app-debug.apk is missing.".into());
+            }
+            Ok(json!({"apk": apk.display().to_string()}))
         },
     )
 }
@@ -326,7 +398,7 @@ pub fn kindle_collect_report(app: AppHandle, serial: String) -> Result<u64, Stri
         &app,
         "kindle-report",
         "Collect the Kindle OTG report",
-        &["Read the tablet's USB state", "Read MobileAgents logs", "Save the report"],
+        &["Read the tablet's USB state", "Read Wearables logs", "Save the report"],
         false,
         move |app, job| {
             let adb = adb()?;
@@ -347,19 +419,19 @@ pub fn kindle_collect_report(app: AppHandle, serial: String) -> Result<u64, Stri
             report["arduinoSeen"] = json!(arduino);
             report["usbDeviceLines"] = json!(device_lines);
             job.step_done("Read the tablet's USB state", true, if arduino { "Arduino seen" } else { "no Arduino in the USB history" });
-            job.step("Read MobileAgents logs");
+            job.step("Read Wearables logs");
             let log = adb_output(&adb, &["-s", &serial, "logcat", "-d", "-t", "2000"], Duration::from_secs(30)).unwrap_or_default();
             let lines: Vec<String> = log
                 .lines()
                 .filter(|l| {
                     let l = l.to_ascii_lowercase();
-                    ["mobileagents", "wearable", "usbmanager", "usb_device"].iter().any(|k| l.contains(k))
+                    ["luci.wearables", "wearables", "usbmanager", "usb_device"].iter().any(|k| l.contains(k))
                 })
                 .map(|l| l.trim_end().to_owned())
                 .collect();
             let tail: Vec<String> = lines.iter().skip(lines.len().saturating_sub(60)).cloned().collect();
-            job.step_done("Read MobileAgents logs", true, format!("{} matching lines", tail.len()));
-            report["mobileAgentsLog"] = json!(tail);
+            job.step_done("Read Wearables logs", true, format!("{} matching lines", tail.len()));
+            report["wearablesLog"] = json!(tail);
             job.step("Save the report");
             let dir = app.path().app_data_dir().map_err(|e| e.to_string())?.join("kindle-reports");
             std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -400,5 +472,18 @@ mod tests {
         assert!(!installable(Path::new("x/app-debug-androidTest.apk")));
         assert!(!installable(Path::new("x/app-release-unsigned.apk")));
         assert!(!installable(Path::new("x/memory-debug-androidTest.apk")));
+    }
+
+    #[test]
+    fn finds_the_wearables_project_from_a_hint() {
+        let dir = std::env::temp_dir().join(format!("wearables-root-test-{}", std::process::id()));
+        let project = dir.join("wearables-android");
+        std::fs::create_dir_all(&project).unwrap();
+        std::fs::write(project.join("settings.gradle.kts"), "rootProject.name = \"Wearables\"\n").unwrap();
+        let roots = wearables_roots(Some(dir.to_str().unwrap()));
+        assert_eq!(roots.first(), Some(&project));
+        let direct = wearables_roots(Some(project.to_str().unwrap()));
+        assert_eq!(direct.first(), Some(&project));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

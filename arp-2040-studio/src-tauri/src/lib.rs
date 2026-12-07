@@ -75,6 +75,7 @@ pub fn run() {
             crate::kindle::kindle_status,
             crate::kindle::kindle_find_apks,
             crate::kindle::kindle_install,
+            crate::kindle::kindle_build_wearables,
             crate::kindle::kindle_wireless_adb,
             crate::kindle::kindle_collect_report,
             crate::doctor::doctor_run,

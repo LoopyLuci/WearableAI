@@ -1,5 +1,6 @@
-// Kindle: readiness for the USB-host (OTG) test, MobileAgents install, wireless ADB and the
-// post-test report, all over ADB. Only the cable moves are left to you.
+// Kindle: readiness for the USB-host (OTG) test, building and installing the Wearables app
+// (wearables-android, com.luci.wearables), wireless ADB and the post-test report, all over ADB.
+// Only the cable moves are left to you. MobileAgents is not the wearable host (ADR 0003).
 import { useCallback, useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { JobView, useJob } from '../jobs';
@@ -11,8 +12,8 @@ interface DeviceReport {
   api: string;
   androidRelease: string;
   usbHost: boolean;
-  mobileAgents: string;
-  mobileAgentsVersion: string | null;
+  wearables: string;
+  wearablesVersion: string | null;
   portModes: string;
   wifiIp: string | null;
   ready: boolean;
@@ -31,7 +32,7 @@ interface Apk {
   label: string;
 }
 
-export function KindlePanel({ active, mobileAgentsPath }: { active: boolean; mobileAgentsPath: string }) {
+export function KindlePanel({ active, wearablesPath }: { active: boolean; wearablesPath: string }) {
   const [status, setStatus] = useState<KindleStatus | null>(null);
   const [apks, setApks] = useState<Apk[]>([]);
   const [apksLoaded, setApksLoaded] = useState(false);
@@ -49,7 +50,7 @@ export function KindlePanel({ active, mobileAgentsPath }: { active: boolean; mob
       const next = await invoke<KindleStatus>('kindle_status');
       setStatus(next);
       setSerial((current) => (next.reports.some((r) => r.serial === current) ? current : next.reports[0]?.serial ?? ''));
-      const found = await invoke<Apk[]>('kindle_find_apks', { projectPath: mobileAgentsPath.trim() || null });
+      const found = await invoke<Apk[]>('kindle_find_apks', { projectPath: wearablesPath.trim() || null });
       setApks(found);
       setApksLoaded(true);
       setApk((current) => (found.some((a) => a.path === current) ? current : found[0]?.path ?? ''));
@@ -58,7 +59,7 @@ export function KindlePanel({ active, mobileAgentsPath }: { active: boolean; mob
     } finally {
       setLoading(false);
     }
-  }, [mobileAgentsPath]);
+  }, [wearablesPath]);
 
   const job = useJob(() => void refresh());
 
@@ -73,7 +74,7 @@ export function KindlePanel({ active, mobileAgentsPath }: { active: boolean; mob
     <div>
       <PanelHeader
         title="Kindle"
-        subtitle="Checks the Kindle for the USB-host (OTG) test with the board, installs MobileAgents from a local build, switches ADB to Wi-Fi so the Kindle’s USB port is free for the OTG adapter, and collects the test report."
+        subtitle="Checks the Kindle for the USB-host (OTG) test with the board, builds and installs the Wearables app, switches ADB to Wi-Fi so the Kindle’s USB port is free for the OTG adapter, and collects the test report."
         actions={<Button disabled={loading} onClick={() => void refresh()}>{loading ? 'Checking…' : 'Check again'}</Button>}
       />
       {error && <Notice tone="fail">{error}</Notice>}
@@ -100,9 +101,9 @@ export function KindlePanel({ active, mobileAgentsPath }: { active: boolean; mob
                 <span>{report.model} · Android {report.androidRelease} (API {report.api}) · {report.serial}</span>
                 <span style={{ color: colors.muted }}>USB host (OTG)</span>
                 <span><Pill tone={report.usbHost ? 'ok' : 'fail'}>{report.usbHost ? 'supported' : 'not reported'}</Pill></span>
-                <span style={{ color: colors.muted }}>MobileAgents</span>
+                <span style={{ color: colors.muted }}>Wearables app</span>
                 <span>
-                  <Pill tone={report.mobileAgents === 'installed' ? 'ok' : 'warn'}>{report.mobileAgents}</Pill> {report.mobileAgentsVersion ?? ''}
+                  <Pill tone={report.wearables === 'installed' ? 'ok' : 'warn'}>{report.wearables}</Pill> {report.wearablesVersion ?? ''}
                 </span>
                 <span style={{ color: colors.muted }}>Wi-Fi</span>
                 <span>{report.wifiIp ?? 'not connected'}</span>
@@ -116,11 +117,17 @@ export function KindlePanel({ active, mobileAgentsPath }: { active: boolean; mob
         )}
       </Card>
       <JobView job={job.job} startError={job.startError} onClose={job.clear} />
-      <Card title="Install MobileAgents">
+      <Card title="Wearables app">
+        <div style={{ marginBottom: 8 }}>
+          <Button disabled={job.running} onClick={() => void job.start('kindle_build_wearables', { projectPath: wearablesPath.trim() || null })}>
+            {apks.length === 0 ? 'Build the Wearables app' : 'Rebuild'}
+          </Button>{' '}
+          <span style={{ color: colors.muted, fontSize: 12 }}>Runs the project’s Gradle build (assembleDebug) in wearables-android.</span>
+        </div>
         {!apksLoaded ? (
-          <span style={{ color: colors.muted }}>Looking for a local MobileAgents build…</span>
+          <span style={{ color: colors.muted }}>Looking for a local Wearables build…</span>
         ) : apks.length === 0 ? (
-          <Notice tone="muted">No MobileAgents debug APK was found. Build it in the MobileAgents project (or set its folder in Settings).</Notice>
+          <Notice tone="muted">No Wearables debug APK was found yet. Build it with the button above.</Notice>
         ) : (
           <>
             <select aria-label="APK" value={apk} onChange={(e) => setApk(e.target.value)} style={{ width: '100%', marginBottom: 8 }}>
@@ -131,7 +138,7 @@ export function KindlePanel({ active, mobileAgentsPath }: { active: boolean; mob
               ))}
             </select>
             <Button tone="primary" disabled={job.running || !report || !apk} onClick={() => setConfirmInstall(true)}>
-              {report?.mobileAgents === 'installed' ? 'Update MobileAgents…' : 'Install MobileAgents…'}
+              {report?.wearables === 'installed' ? 'Update and open Wearables…' : 'Install and open Wearables…'}
             </Button>
           </>
         )}
@@ -143,18 +150,18 @@ export function KindlePanel({ active, mobileAgentsPath }: { active: boolean; mob
             {!report?.wifiIp && <span style={{ color: colors.muted, fontSize: 12 }}>(the Kindle needs to be on Wi-Fi)</span>}
           </li>
           <li><strong>You:</strong> unplug the Kindle from the PC (ADB over USB drops here), plug the OTG adapter into the Kindle and the board into the adapter.</li>
-          <li><strong>You:</strong> open MobileAgents on the Kindle and accept the USB permission prompt for the board.</li>
+          <li><strong>You:</strong> when the Kindle asks, allow Wearables to use the board (tick “Always”). Wearables opens and starts streaming by itself.</li>
           <li>
             After moving the board and the Kindle back to the PC, collect the result: <Button disabled={job.running || !report} onClick={() => void job.start('kindle_collect_report', { serial })}>Collect report</Button>
           </li>
         </ol>
         <div style={{ color: colors.muted, fontSize: 12 }}>The cable moves and the Android permission prompt are the only steps Studio cannot do for you.</div>
       </Card>
-      <ConfirmDialog open={confirmInstall} title="Install MobileAgents on the Kindle?" confirmLabel="Install" onCancel={() => setConfirmInstall(false)} onConfirm={() => {
+      <ConfirmDialog open={confirmInstall} title="Install Wearables on the Kindle?" confirmLabel="Install" onCancel={() => setConfirmInstall(false)} onConfirm={() => {
         setConfirmInstall(false);
         void job.start('kindle_install', { serial, apkPath: apk });
       }}>
-        Installs {chosenApk?.label} ({chosenApk ? formatBytes(chosenApk.size) : ''}) on {report?.model} over ADB, replacing any installed build and keeping its data.
+        Installs {chosenApk?.label} ({chosenApk ? formatBytes(chosenApk.size) : ''}) on {report?.model} over ADB, replacing any installed build and keeping its data, then opens it.
       </ConfirmDialog>
       <ConfirmDialog open={confirmWireless} title="Switch ADB to Wi-Fi?" confirmLabel="Switch" onCancel={() => setConfirmWireless(false)} onConfirm={() => {
         setConfirmWireless(false);
