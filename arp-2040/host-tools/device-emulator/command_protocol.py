@@ -28,12 +28,52 @@ PAIR_KEY_LABEL = b"arp2040-pair-v1"
 PAIR_CODE_LABEL = b"arp2040-pair-code-v1"
 CMD_MAC_LABEL = b"arp2040-cmd-v1\n"
 MAC_MARKER = ',"mac":"'
-FIRMWARE_VERSION = "0.3.0"
+FIRMWARE_VERSION = "0.4.0"
 OPS = ["ping", "info", "status", "challenge", "set_stream", "pair_begin", "pair_confirm",
-       "pair_cancel", "unpair", "reset_pairings", "reset_confirm", "set_confirm_mode"]
+       "pair_cancel", "unpair", "reset_pairings", "reset_confirm", "set_confirm_mode",
+       "cal_get", "cal_set", "cal_reset"]
 # Pairing, its confirmation and the confirmation-mode switch are accepted over USB only.
 USB_ONLY_OPS = {"pair_begin", "pair_confirm", "reset_pairings", "reset_confirm", "set_confirm_mode"}
 CONFIRM_MODES = ("host", "face_down")
+# Calibration profile (firmware 0.4.0, docs/CALIBRATION.md). Same members, defaults and ranges.
+CAL_DEFAULTS = {"ab": [0.0, 0.0, 0.0], "as": [1.0, 1.0, 1.0], "gb": [0.0, 0.0, 0.0], "mount": "+x+y+z",
+                "lpf_hz": 0.0, "rate_hz": 20, "roll0": 0.0, "pitch0": 0.0, "stride_m": 0.0,
+                "height_cm": 0, "speed_scale": 1.0}
+
+
+def _num(value) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and value == value
+
+
+def _mount_valid(text) -> bool:
+    if not isinstance(text, str) or len(text) != 6:
+        return False
+    axes, signs = [], 1
+    for i in range(3):
+        sign, axis = text[2 * i], text[2 * i + 1].lower()
+        if sign not in "+-" or axis not in "xyz":
+            return False
+        axes.append("xyz".index(axis))
+        signs *= -1 if sign == "-" else 1
+    if sorted(axes) != [0, 1, 2]:
+        return False
+    inversions = sum(1 for i in range(3) for j in range(i + 1, 3) if axes[i] > axes[j])
+    return (1 if inversions % 2 == 0 else -1) * signs == 1
+
+
+def calibration_valid(cal: dict) -> bool:
+    def triple(key, lo, hi):
+        v = cal[key]
+        return isinstance(v, list) and len(v) == 3 and all(_num(x) and lo <= x <= hi for x in v)
+    return (triple("ab", -0.5, 0.5) and triple("as", 0.8, 1.25) and triple("gb", -50, 50)
+            and _mount_valid(cal["mount"]) and _num(cal["lpf_hz"]) and 0 <= cal["lpf_hz"] <= 25
+            and cal["rate_hz"] in (5, 10, 20, 50) and not isinstance(cal["rate_hz"], bool)
+            and _num(cal["roll0"]) and -180 <= cal["roll0"] <= 180
+            and _num(cal["pitch0"]) and -90 <= cal["pitch0"] <= 90
+            and _num(cal["stride_m"]) and (cal["stride_m"] == 0 or 0.2 <= cal["stride_m"] <= 2.5)
+            and isinstance(cal["height_cm"], int) and not isinstance(cal["height_cm"], bool)
+            and (cal["height_cm"] == 0 or 50 <= cal["height_cm"] <= 250)
+            and _num(cal["speed_scale"]) and 0.5 <= cal["speed_scale"] <= 2.0)
 
 
 def public_key(private: bytes) -> bytes:
@@ -99,6 +139,9 @@ class DeviceSimulator:
         self.stream_enabled = True
         self.sample_rate_hz = 20
         self.samples_sent = 0
+        self.calibration: dict = json.loads(json.dumps(CAL_DEFAULTS))
+        self.cal_rev = 0
+        self.cal_persisted = False
         self.output: List[dict] = []
         self.pairings: Dict[bytes, bytes] = {}
         self._pending: Optional[_Pending] = None
@@ -246,6 +289,8 @@ class DeviceSimulator:
         if op == "challenge":
             self._challenge = (self._rng(16), now)
             return self._ok(cmd_id, op, {"nonce": self._challenge[0].hex(), "ttl_ms": CHALLENGE_TTL_MS})
+        if op == "cal_get":
+            return self._ok(cmd_id, op, self._cal_result())
         if op == "pair_cancel":
             was_active = self._pending is not None or self._reset_started is not None
             self._pending = None
@@ -333,6 +378,26 @@ class DeviceSimulator:
                 return self._reject(cmd_id, op, "busy", -6)
             self.confirm_mode = self.persisted_mode = mode
             return self._ok(cmd_id, op, {"confirm_mode": mode, "persisted": True})
+        if op in ("cal_set", "cal_reset"):
+            persist = args.get("persist", True)
+            if not isinstance(persist, bool):
+                return self._reject(cmd_id, op, "bad_args", -3)
+            if op == "cal_reset":
+                nxt = json.loads(json.dumps(CAL_DEFAULTS))
+            else:
+                members = {k: v for k, v in args.items() if k != "persist"}
+                if not members or any(k not in CAL_DEFAULTS for k in members):
+                    return self._reject(cmd_id, op, "bad_args", -3)
+                nxt = dict(self.calibration, **members)
+                if isinstance(nxt["mount"], str):
+                    nxt["mount"] = nxt["mount"].lower()
+                if not calibration_valid(nxt):
+                    return self._reject(cmd_id, op, "bad_args", -3)
+            if nxt["rate_hz"] != self.calibration["rate_hz"]:
+                self.sample_rate_hz = nxt["rate_hz"]
+            self.calibration, self.cal_rev = nxt, self.cal_rev + 1
+            self.cal_persisted = persist
+            return self._ok(cmd_id, op, self._cal_result())
         if op == "set_stream":
             enabled, rate = args.get("enabled"), args.get("rate_hz")
             if not isinstance(enabled, bool) or rate not in (5, 10, 20, 50) or isinstance(rate, bool):
@@ -342,6 +407,10 @@ class DeviceSimulator:
             self.stream_enabled, self.sample_rate_hz = enabled, rate
             return self._ok(cmd_id, op, {"stream": enabled, "rate_hz": rate, "volatile": True})
         return self._reject(cmd_id, op, "unknown_op", -3)
+
+    def _cal_result(self) -> dict:
+        cal = self.calibration
+        return dict(rev=self.cal_rev, **cal, default=cal == CAL_DEFAULTS, persisted=self.cal_persisted)
 
     # ---- physical confirmation and timeouts ------------------------------------------
     def on_accel_z(self, az_g: float) -> None:

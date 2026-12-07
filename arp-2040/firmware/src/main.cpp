@@ -2,17 +2,21 @@
 #include <mbed.h>
 #include <monocypher.h>
 
+#include "calibration/Calibration.h"
 #include "hal/RP2040Sensor.h"
 #include "transport/CommandProtocol.h"
 
 namespace {
 
-// Device settings record in the last flash sector (far above any firmware image). Only the
-// pairing confirmation mode is stored; pairings themselves stay RAM-only.
+// Device settings record in the last flash sector (far above any firmware image). It holds the
+// pairing confirmation mode and (version 2, firmware 0.4.0) the calibration profile; pairings
+// themselves stay RAM-only. Version 1 records (firmware 0.3.0) still load: their confirm mode
+// is kept and the calibration starts at defaults.
 constexpr uint32_t SETTINGS_MAGIC = 0x43505241u;  // "ARPC"
-constexpr uint8_t SETTINGS_VERSION = 1;
+constexpr uint8_t SETTINGS_VERSION_V1 = 1;
+constexpr uint8_t SETTINGS_VERSION = 2;
 
-struct SettingsRecord {
+struct SettingsRecordV1 {
   uint32_t magic;
   uint8_t version;
   uint8_t confirm_mode;
@@ -20,11 +24,22 @@ struct SettingsRecord {
   uint32_t check;
 };
 
-uint32_t settings_check(const SettingsRecord& record) {
+struct SettingsRecord {
+  uint32_t magic;
+  uint8_t version;
+  uint8_t confirm_mode;
+  uint8_t reserved[2];
+  arp::cal::Calibration calibration;
+  uint32_t check;
+};
+static_assert(sizeof(SettingsRecord) <= 256, "settings record must fit one flash page");
+
+template <typename Record>
+uint32_t settings_check(const Record& record) {
   // FNV-1a over the fields before `check`.
   const uint8_t* bytes = reinterpret_cast<const uint8_t*>(&record);
   uint32_t hash = 2166136261u;
-  for (size_t i = 0; i < offsetof(SettingsRecord, check); ++i) {
+  for (size_t i = 0; i < offsetof(Record, check); ++i) {
     hash = (hash ^ bytes[i]) * 16777619u;
   }
   return hash;
@@ -40,23 +55,41 @@ bool settings_address(mbed::FlashIAP& flash, uint32_t& address, uint32_t& sector
   return true;
 }
 
-arp::cmd::ConfirmMode load_confirm_mode() {
+struct LoadedSettings {
+  arp::cmd::ConfirmMode confirm_mode = arp::cmd::ConfirmMode::Host;
+  arp::cal::Calibration calibration;
+  bool calibration_stored = false;
+};
+
+LoadedSettings load_settings() {
+  LoadedSettings loaded;
   mbed::FlashIAP flash;
   SettingsRecord record = {};
   uint32_t address = 0;
   uint32_t sector = 0;
-  bool ok = flash.init() == 0 && settings_address(flash, address, sector) &&
-            flash.read(&record, address, sizeof(record)) == 0;
+  const bool read = flash.init() == 0 && settings_address(flash, address, sector) &&
+                    flash.read(&record, address, sizeof(record)) == 0;
   flash.deinit();
-  ok = ok && record.magic == SETTINGS_MAGIC && record.version == SETTINGS_VERSION &&
-       record.check == settings_check(record);
-  if (ok && record.confirm_mode == static_cast<uint8_t>(arp::cmd::ConfirmMode::FaceDown)) {
-    return arp::cmd::ConfirmMode::FaceDown;
+  if (!read || record.magic != SETTINGS_MAGIC) return loaded;
+  uint8_t mode = 0xFF;
+  if (record.version == SETTINGS_VERSION && record.check == settings_check(record)) {
+    mode = record.confirm_mode;
+    if (arp::cal::validate(record.calibration)) {
+      loaded.calibration = record.calibration;
+      loaded.calibration_stored = true;
+    }
+  } else if (record.version == SETTINGS_VERSION_V1) {
+    SettingsRecordV1 v1 = {};
+    memcpy(&v1, &record, sizeof(v1));
+    if (v1.check == settings_check(v1)) mode = v1.confirm_mode;
   }
-  return arp::cmd::ConfirmMode::Host;
+  if (mode == static_cast<uint8_t>(arp::cmd::ConfirmMode::FaceDown)) {
+    loaded.confirm_mode = arp::cmd::ConfirmMode::FaceDown;
+  }
+  return loaded;
 }
 
-bool store_confirm_mode(arp::cmd::ConfirmMode mode) {
+bool store_settings(arp::cmd::ConfirmMode mode, const arp::cal::Calibration& calibration) {
   mbed::FlashIAP flash;
   if (flash.init() != 0) return false;
   uint32_t address = 0;
@@ -69,6 +102,7 @@ bool store_confirm_mode(arp::cmd::ConfirmMode mode) {
     record.magic = SETTINGS_MAGIC;
     record.version = SETTINGS_VERSION;
     record.confirm_mode = static_cast<uint8_t>(mode);
+    record.calibration = calibration;
     record.check = settings_check(record);
     uint8_t buffer[256];
     memset(buffer, 0xFF, sizeof(buffer));
@@ -124,7 +158,9 @@ public:
     Serial.write('\n');
   }
 
-  bool save_confirm_mode(arp::cmd::ConfirmMode mode) override { return store_confirm_mode(mode); }
+  // Both members live in one flash record, so each save writes the other's current value too.
+  bool save_confirm_mode(arp::cmd::ConfirmMode mode) override;
+  bool save_calibration(const arp::cal::Calibration& calibration) override;
 
   bool healthy = true;
 
@@ -137,6 +173,15 @@ arp::ErrorCode sensor_init_result = arp::ErrorCode::NOT_READY;
 arp::cmd::DeviceState device_state;
 BoardPlatform platform;
 arp::cmd::CommandProcessor commands(platform, device_state);
+arp::cal::Pipeline calibration_pipeline;
+
+bool BoardPlatform::save_confirm_mode(arp::cmd::ConfirmMode mode) {
+  return store_settings(mode, device_state.calibration);
+}
+
+bool BoardPlatform::save_calibration(const arp::cal::Calibration& calibration) {
+  return store_settings(device_state.confirm_mode, calibration);
+}
 uint32_t sequence = 0;
 uint32_t last_sample_ms = 0;
 uint32_t last_status_ms = 0;
@@ -167,12 +212,18 @@ void print_capabilities(arp::ErrorCode result) {
   }
   Serial.print(F(",\"commands\":"));
   Serial.print(arp::cmd::COMMAND_PROTOCOL_VERSION);
+  Serial.print(F(",\"cal_rev\":"));
+  Serial.print(device_state.calibration.rev);
+  Serial.print(F(",\"calibrated\":"));
+  Serial.print(arp::cal::is_default(device_state.calibration) ? F("false") : F("true"));
   Serial.println(F("}"));
 }
 
 void sample_imu(uint32_t now_ms) {
-  float ax, ay, az, gx, gy, gz;
-  const arp::ErrorCode result = sensor.readIMU(&ax, &ay, &az, &gx, &gy, &gz);
+  float raw_accel[3];
+  float raw_gyro[3];
+  const arp::ErrorCode result = sensor.readIMU(&raw_accel[0], &raw_accel[1], &raw_accel[2],
+                                               &raw_gyro[0], &raw_gyro[1], &raw_gyro[2]);
   if (result != arp::ErrorCode::OK) {
     if (device_state.stream_enabled) {
       Serial.print(F("{\"type\":\"error\",\"operation\":\"read_imu\",\"code\":"));
@@ -181,8 +232,18 @@ void sample_imu(uint32_t now_ms) {
     }
     return;
   }
+  // Calibration (offset/scale, gyro bias, mounting, low-pass) is applied on the board so every
+  // host sees the same corrected values.
+  float board_accel[3];
+  float accel[3];
+  float gyro[3];
+  calibration_pipeline.apply(device_state.calibration, device_state.sample_rate_hz, raw_accel,
+                             raw_gyro, board_accel, accel, gyro);
+  const float ax = accel[0], ay = accel[1], az = accel[2];
+  const float gx = gyro[0], gy = gyro[1], gz = gyro[2];
   // Physical-presence confirmation for pairing/reset uses the IMU even when streaming is off.
-  commands.on_accel_z(az);
+  // It follows the board's own face (board frame), whatever the mounting.
+  commands.on_accel_z(board_accel[2]);
   if (!device_state.stream_enabled) return;
 
   Serial.print(F("{\"type\":\"imu\",\"seq\":"));
@@ -211,7 +272,11 @@ void setup() {
   Serial.begin(921600);
   sensor_init_result = sensor.init();
   device_state.imu_ready = sensor_init_result == arp::ErrorCode::OK;
-  device_state.confirm_mode = load_confirm_mode();
+  const LoadedSettings settings = load_settings();
+  device_state.confirm_mode = settings.confirm_mode;
+  device_state.calibration = settings.calibration;
+  device_state.calibration_persisted = settings.calibration_stored;
+  device_state.sample_rate_hz = settings.calibration.rate_hz;
   commands.begin();
   device_state.rng_healthy = platform.healthy;
   print_capabilities(sensor_init_result);

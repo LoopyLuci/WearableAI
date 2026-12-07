@@ -218,3 +218,22 @@ def test_firmware_command_processor_host_build():
     result = subprocess.run([sys.executable, str(ROOT / "tests" / "host" / "run_host_tests.py")],
                             capture_output=True, text=True, timeout=300)
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_calibration_get_set_reset_matches_firmware():
+    clock = Clock()
+    device, _ = make_device(clock)
+    got = device.send(cp.build_command(1, "cal_get"))
+    assert got["ok"] and got["result"]["rev"] == 0 and got["result"]["default"] is True
+    assert got["result"]["mount"] == "+x+y+z" and got["result"]["persisted"] is False
+    host_pub, key = pair(device, clock, bytes(range(32)))
+    ok = authed(device, 2, "cal_set", {"ab": [0.01, 0, -0.02], "mount": "-y+x+z", "rate_hz": 10}, host_pub, key)
+    assert ok["ok"] and ok["result"]["rev"] == 1 and ok["result"]["persisted"] is True
+    assert ok["result"]["mount"] == "-y+x+z" and device.sample_rate_hz == 10 and ok["result"]["default"] is False
+    for bad in ({"as": [1.5, 1, 1]}, {"mount": "+y+x+z"}, {"rate_hz": 7}, {"bogus": 1}, {}, {"persist": True}):
+        assert authed(device, 3, "cal_set", bad, host_pub, key)["error"] == "bad_args"
+    assert device.cal_rev == 1
+    volatile = authed(device, 4, "cal_set", {"roll0": 4, "persist": False}, host_pub, key)
+    assert volatile["result"]["persisted"] is False and volatile["result"]["ab"] == [0.01, 0, -0.02]
+    reset = authed(device, 5, "cal_reset", None, host_pub, key)
+    assert reset["result"]["default"] is True and reset["result"]["rev"] == 3 and device.sample_rate_hz == 20

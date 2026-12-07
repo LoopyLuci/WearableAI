@@ -15,6 +15,8 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "calibration/Calibration.h"
+
 namespace arp::cmd {
 
 static constexpr uint8_t COMMAND_PROTOCOL_VERSION = 1;
@@ -51,6 +53,11 @@ public:
     (void)mode;
     return false;
   }
+  /// Persists the calibration profile (firmware 0.4.0). Returns false when not persisted.
+  virtual bool save_calibration(const cal::Calibration& calibration) {
+    (void)calibration;
+    return false;
+  }
 };
 
 /// Volatile device state that commands may read or (when authorized) change.
@@ -63,6 +70,10 @@ struct DeviceState {
   bool rng_healthy = true;
   /// Pairing/reset confirmation mode. Loaded from flash at boot; Host when nothing is stored.
   ConfirmMode confirm_mode = ConfirmMode::Host;
+  /// Calibration applied to telemetry. Loaded from flash at boot; defaults when nothing is stored.
+  cal::Calibration calibration;
+  /// True when `calibration` matches what is stored in flash.
+  bool calibration_persisted = false;
 };
 
 struct Pairing {

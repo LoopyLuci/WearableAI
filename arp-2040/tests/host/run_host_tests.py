@@ -50,6 +50,7 @@ def main() -> int:
                         "-I", str(FIRMWARE / "include"), "-I", str(monocypher),
                         "-I", str(arduinojson_include()),
                         str(FIRMWARE / "src" / "transport" / "CommandProtocol.cpp"),
+                        str(FIRMWARE / "src" / "calibration" / "Calibration.cpp"),
                         str(Path(__file__).resolve().parent / "test_command_protocol.cpp"),
                         str(obj), "-o", str(exe)], check=True)
         result = subprocess.run([str(exe), str(ROOT / "tests" / "vectors" / "command_protocol_v1.json")])

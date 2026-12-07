@@ -30,16 +30,17 @@ constexpr size_t MAC_HEX_LEN = 64;
 constexpr char PAIR_KEY_LABEL[] = "arp2040-pair-v1";
 constexpr char PAIR_CODE_LABEL[] = "arp2040-pair-code-v1";
 constexpr char CMD_MAC_LABEL[] = "arp2040-cmd-v1\n";
-constexpr char FIRMWARE_VERSION[] = "0.3.0";
+constexpr char FIRMWARE_VERSION[] = "0.4.0";
 constexpr char OPS_JSON[] =
     "[\"ping\",\"info\",\"status\",\"challenge\",\"set_stream\",\"pair_begin\","
     "\"pair_confirm\",\"pair_cancel\",\"unpair\",\"reset_pairings\",\"reset_confirm\","
-    "\"set_confirm_mode\"]";
+    "\"set_confirm_mode\",\"cal_get\",\"cal_set\",\"cal_reset\"]";
 
 const char* const KNOWN_OPS[] = {"ping",          "info",          "status",
                                  "challenge",     "set_stream",    "pair_begin",
                                  "pair_confirm",  "pair_cancel",   "unpair",
-                                 "reset_pairings", "reset_confirm", "set_confirm_mode"};
+                                 "reset_pairings", "reset_confirm", "set_confirm_mode",
+                                 "cal_get",       "cal_set",       "cal_reset"};
 
 // Operations that create or complete a pairing, or change how that is confirmed: USB only.
 bool usb_only(const char* op) {
@@ -66,6 +67,68 @@ bool read_hex_field(JsonVariantConst value, uint8_t* out, size_t out_len) {
   const char* text = value.as<const char*>();
   if (text == nullptr) return false;
   return from_hex(text, std::strlen(text), out, out_len);
+}
+
+// Reads a JSON number into `out` (integers are accepted as numbers too).
+bool read_float(JsonVariantConst value, float& out) {
+  if (!value.is<float>() && !value.is<long>()) return false;
+  out = value.as<float>();
+  return true;
+}
+
+bool read_triple(JsonVariantConst value, float out[3]) {
+  const JsonArrayConst array = value.as<JsonArrayConst>();
+  if (array.isNull() || array.size() != 3) return false;
+  float parsed[3];
+  for (size_t i = 0; i < 3; ++i) {
+    if (!read_float(array[i], parsed[i])) return false;
+  }
+  std::memcpy(out, parsed, sizeof(parsed));
+  return true;
+}
+
+// Applies the members present in `args` to `cal` (a partial update). Unknown members and
+// wrong types fail the whole update; ranges are checked afterwards by cal::validate.
+bool apply_calibration_args(JsonObjectConst args, cal::Calibration& cal, bool& persist) {
+  persist = true;
+  size_t known = 0;
+  for (JsonPairConst member : args) {
+    const char* key = member.key().c_str();
+    const JsonVariantConst value = member.value();
+    bool ok = false;
+    if (std::strcmp(key, "ab") == 0) {
+      ok = read_triple(value, cal.accel_bias);
+    } else if (std::strcmp(key, "as") == 0) {
+      ok = read_triple(value, cal.accel_scale);
+    } else if (std::strcmp(key, "gb") == 0) {
+      ok = read_triple(value, cal.gyro_bias);
+    } else if (std::strcmp(key, "mount") == 0) {
+      ok = cal::parse_mount(value.as<const char*>(), cal.mount);
+    } else if (std::strcmp(key, "lpf_hz") == 0) {
+      ok = read_float(value, cal.lpf_hz);
+    } else if (std::strcmp(key, "rate_hz") == 0) {
+      ok = value.is<uint16_t>() && cal::valid_rate(value.as<uint16_t>());
+      if (ok) cal.rate_hz = value.as<uint16_t>();
+    } else if (std::strcmp(key, "roll0") == 0) {
+      ok = read_float(value, cal.roll0_deg);
+    } else if (std::strcmp(key, "pitch0") == 0) {
+      ok = read_float(value, cal.pitch0_deg);
+    } else if (std::strcmp(key, "stride_m") == 0) {
+      ok = read_float(value, cal.stride_m);
+    } else if (std::strcmp(key, "height_cm") == 0) {
+      ok = value.is<uint16_t>();
+      if (ok) cal.height_cm = value.as<uint16_t>();
+    } else if (std::strcmp(key, "speed_scale") == 0) {
+      ok = read_float(value, cal.speed_scale);
+    } else if (std::strcmp(key, "persist") == 0) {
+      ok = value.is<bool>();
+      if (ok) persist = value.as<bool>();
+      if (ok) continue;  // not a calibration member
+    }
+    if (!ok) return false;
+    ++known;
+  }
+  return known > 0 && cal::validate(cal);
 }
 
 bool elapsed(uint32_t now, uint32_t since, uint32_t duration) {
@@ -330,6 +393,14 @@ void CommandProcessor::handle_line(char* line, size_t len) {
     respond_ok(id, op, buffer);
     return;
   }
+  if (std::strcmp(op, "cal_get") == 0) {
+    if (cal::to_json(_state.calibration, _state.calibration_persisted, buffer, sizeof(buffer)) == 0) {
+      respond_error(id, op, "response_too_large", CODE_MEMORY_INSUFFICIENT);
+      return;
+    }
+    respond_ok(id, op, buffer);
+    return;
+  }
   if (std::strcmp(op, "pair_cancel") == 0) {
     // Cancels whatever confirmation is pending: a pairing or a pairing reset.
     const bool was_active = _pending.active || _reset.active;
@@ -544,6 +615,37 @@ void CommandProcessor::handle_line(char* line, size_t len) {
     const bool persisted = _platform.save_confirm_mode(next);
     std::snprintf(buffer, sizeof(buffer), "{\"confirm_mode\":\"%s\",\"persisted\":%s}",
                   confirm_mode_name(next), persisted ? "true" : "false");
+    respond_ok(id, op, buffer);
+    return;
+  }
+  if (std::strcmp(op, "cal_set") == 0 || std::strcmp(op, "cal_reset") == 0) {
+    cal::Calibration next = _state.calibration;
+    bool persist = true;
+    if (std::strcmp(op, "cal_reset") == 0) {
+      next = cal::Calibration{};
+      if (!args.isNull()) {
+        const JsonVariantConst p = args["persist"];
+        if (!p.isNull() && !p.is<bool>()) {
+          ++_rejected;
+          respond_error(id, op, "bad_args", CODE_INVALID_PARAMETER);
+          return;
+        }
+        if (p.is<bool>()) persist = p.as<bool>();
+      }
+    } else if (args.isNull() || !apply_calibration_args(args, next, persist)) {
+      ++_rejected;
+      respond_error(id, op, "bad_args", CODE_INVALID_PARAMETER);
+      return;
+    }
+    next.rev = _state.calibration.rev + 1;
+    const bool rate_changed = next.rate_hz != _state.calibration.rate_hz;
+    _state.calibration = next;
+    if (rate_changed) _state.sample_rate_hz = next.rate_hz;
+    _state.calibration_persisted = persist && _platform.save_calibration(next);
+    if (cal::to_json(_state.calibration, _state.calibration_persisted, buffer, sizeof(buffer)) == 0) {
+      respond_error(id, op, "response_too_large", CODE_MEMORY_INSUFFICIENT);
+      return;
+    }
     respond_ok(id, op, buffer);
     return;
   }
