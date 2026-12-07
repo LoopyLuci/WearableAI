@@ -1,5 +1,7 @@
 package com.luci.wearables.protocol
 
+import com.luci.wearables.calibration.BoardCalibration
+import com.luci.wearables.calibration.Calibration
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
@@ -189,6 +191,18 @@ class CommandClient(
     }
 
     fun forgetLocal(devicePub: String) = keys.forget(devicePub)
+
+    /** The board's calibration (firmware 0.4.0+). Read-only, so no pairing is needed. */
+    suspend fun calibration(): BoardCalibration = BoardCalibration.from(call("cal_get"))
+
+    /** Replaces the board's calibration; [persist] stores it in the board's flash. Needs a pairing. */
+    suspend fun setCalibration(devicePub: String, calibration: Calibration, persist: Boolean): BoardCalibration {
+        calibration.problem()?.let { throw CommandException("bad_args", -3, it) }
+        return BoardCalibration.from(authenticated(devicePub, "cal_set", calibration.toArgsJson(persist)))
+    }
+
+    suspend fun resetCalibration(devicePub: String): BoardCalibration =
+        BoardCalibration.from(authenticated(devicePub, "cal_reset", null))
 
     private suspend fun authenticated(devicePub: String, op: String, args: String?): JSONObject {
         val key = keys.keyFor(devicePub)

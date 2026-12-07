@@ -19,6 +19,13 @@ class JsonlDecoderTest {
         assertEquals(1, record.commandsVersion)
         assertEquals(20, record.sampleRateHz)
         assertNull(record.initError)
+        assertNull(record.calRev)
+    }
+
+    @Test fun decodesCalibrationRevision() {
+        val record = decode(caps.replace(",\"commands\":1", ",\"commands\":1,\"cal_rev\":4,\"calibrated\":true") + "\n").records.single() as DeviceRecord.Capabilities
+        assertEquals(4L, record.calRev)
+        assertEquals(true, record.calibrated)
     }
 
     @Test fun telemetryOnlyFirmwareHasNoCommands() {

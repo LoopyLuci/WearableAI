@@ -20,6 +20,7 @@ import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.MonitorHeart
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.ShowChart
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Watch
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -41,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import com.luci.wearables.AppContainer
 import com.luci.wearables.ui.screens.AssistScreen
 import com.luci.wearables.ui.screens.BoardScreen
+import com.luci.wearables.ui.screens.CalibrationScreen
 import com.luci.wearables.ui.screens.DeviceScreen
 import com.luci.wearables.ui.screens.LiveScreen
 import com.luci.wearables.ui.screens.SettingsScreen
@@ -49,6 +51,7 @@ enum class Destination(val label: String, val icon: ImageVector) {
     Device("Device", Icons.Outlined.Watch),
     Live("Live", Icons.Outlined.ShowChart),
     Board("Board", Icons.Outlined.Key),
+    Calibrate("Calibrate", Icons.Outlined.Tune),
     Assist("Assist", Icons.Outlined.AutoAwesome),
     Settings("Settings", Icons.Outlined.Settings),
 }
@@ -74,6 +77,7 @@ fun WearablesRoot(container: AppContainer, actions: UiActions) {
                                 Destination.Device -> DeviceScreen(container) { current = it }
                                 Destination.Live -> LiveScreen(container, actions)
                                 Destination.Board -> BoardScreen(container)
+                                Destination.Calibrate -> CalibrationScreen(container) { current = Destination.Board }
                                 Destination.Assist -> AssistScreen(container, actions)
                                 Destination.Settings -> SettingsScreen(container, actions)
                             }

@@ -10,7 +10,7 @@ object CommandLines {
     val STREAM_RATES = listOf(5, 10, 20, 50)
 
     /** Operations that need no pairing key. */
-    val UNAUTHENTICATED = setOf("ping", "info", "status", "challenge", "pair_cancel", "reset_pairings", "pair_begin", "reset_confirm")
+    val UNAUTHENTICATED = setOf("ping", "info", "status", "challenge", "pair_cancel", "reset_pairings", "pair_begin", "reset_confirm", "cal_get")
 
     class Auth(val key: ByteArray, val hostPub: ByteArray, val nonce: ByteArray) {
         init {

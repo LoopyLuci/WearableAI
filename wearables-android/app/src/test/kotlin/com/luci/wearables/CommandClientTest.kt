@@ -34,6 +34,8 @@ class CommandClientTest {
         var challenge: ByteArray? = null
         var streaming = true
         var rate = 20
+        var calRev = 0
+        var calArgs: JSONObject? = null
         lateinit var client: CommandClient
         val decoder = JsonlDecoder()
 
@@ -80,7 +82,8 @@ class CommandClientTest {
                     challenge = ByteArray(16) { (it * 3).toByte() }
                     ok(id, op, JSONObject().put("nonce", Hex.encode(challenge!!)))
                 }
-                "set_stream", "unpair" -> {
+                "cal_get" -> ok(id, op, JSONObject("{\"rev\":$calRev,\"ab\":[0,0,0],\"as\":[1,1,1],\"gb\":[0,0,0],\"mount\":\"+x+y+z\",\"lpf_hz\":0,\"rate_hz\":20,\"roll0\":0,\"pitch0\":0,\"stride_m\":0,\"height_cm\":0,\"speed_scale\":1,\"default\":true,\"persisted\":false}"))
+                "set_stream", "unpair", "cal_set", "cal_reset" -> {
                     val key = pairedKeys[cmd.optString("host")]
                     val nonce = challenge
                     challenge = null
@@ -89,6 +92,14 @@ class CommandClientTest {
                         nonce == null || cmd.getString("nonce") != Hex.encode(nonce) -> fail(id, op, "stale_challenge", -5)
                         !macOk(line, key) -> fail(id, op, "unauthorized", -9)
                         op == "unpair" -> { pairedKeys.remove(cmd.getString("host")); ok(id, op, JSONObject()) }
+                        op == "cal_set" || op == "cal_reset" -> {
+                            calRev++
+                            val args = cmd.optJSONObject("args") ?: JSONObject()
+                            calArgs = args
+                            val result = JSONObject(args.toString()).put("rev", calRev).put("default", op == "cal_reset").put("persisted", args.optBoolean("persist", true))
+                            result.remove("persist")
+                            ok(id, op, result)
+                        }
                         else -> {
                             val args = cmd.getJSONObject("args")
                             streaming = args.getBoolean("enabled"); rate = args.getInt("rate_hz")
@@ -124,6 +135,25 @@ class CommandClientTest {
         board.client.unpair(info.devicePub)
         assertNull(store.keyFor(info.devicePub))
         assertTrue(board.pairedKeys.isEmpty())
+    }
+
+    @Test fun readsAndWritesCalibration() = runTest {
+        val (board, _) = setup()
+        val info = board.client.info()
+        assertEquals(0L, board.client.calibration().rev)
+        board.client.confirmPairing(board.client.beginPairing())
+        val next = com.luci.wearables.calibration.Calibration(gyroBias = listOf(0.5, -0.25, 0.0), mount = "-y+x+z", heightCm = 180)
+        val result = board.client.setCalibration(info.devicePub, next, persist = true)
+        assertEquals(1L, result.rev)
+        assertTrue(result.persisted)
+        assertEquals("-y+x+z", board.calArgs!!.getString("mount"))
+        assertEquals(180, result.calibration.heightCm)
+        assertEquals(-0.25, result.calibration.gyroBias[1], 1e-9)
+        // Invalid values never leave the tablet.
+        val bad = runCatching { board.client.setCalibration(info.devicePub, next.copy(mount = "+y+x+z"), true) }.exceptionOrNull()
+        assertTrue(bad is com.luci.wearables.protocol.CommandException)
+        assertEquals(1, board.calRev)
+        assertTrue(board.client.resetCalibration(info.devicePub).isDefault)
     }
 
     @Test fun commandsWithoutPairingFailLocally() = runTest {

@@ -99,6 +99,8 @@ class JsonlDecoder {
                 audioAvailable = record.bool("audio"),
                 initError = if (record.isNull("init_error")) null else record.int("init_error"),
                 commandsVersion = if (record.has("commands")) record.int("commands").also { require(it >= 1) } else null,
+                calRev = if (record.has("cal_rev")) record.long("cal_rev").also { require(it in 0..UINT32_MAX) } else null,
+                calibrated = if (record.has("calibrated")) record.bool("calibrated") else null,
             )
         }
         "error" -> DeviceRecord.DeviceError(

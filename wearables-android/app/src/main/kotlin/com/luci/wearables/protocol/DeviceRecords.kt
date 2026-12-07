@@ -13,6 +13,10 @@ sealed interface DeviceRecord {
         val initError: Int?,
         /** Command channel version advertised by `"commands":1` (firmware 0.2.0+); null on telemetry-only firmware. */
         val commandsVersion: Int?,
+        /** Calibration revision (firmware 0.4.0+); changes whenever any host changes the calibration. */
+        val calRev: Long? = null,
+        /** True when the board's calibration differs from the defaults (firmware 0.4.0+). */
+        val calibrated: Boolean? = null,
     ) : DeviceRecord
 
     data class Imu(

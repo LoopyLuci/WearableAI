@@ -12,6 +12,8 @@ import android.os.SystemClock
 import android.util.Log
 import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
+import com.luci.wearables.calibration.BoardCalibration
+import com.luci.wearables.calibration.Calibration
 import com.luci.wearables.data.MotionFeatures
 import com.luci.wearables.data.MotionSummary
 import com.luci.wearables.data.SampleRing
@@ -115,6 +117,10 @@ class WearableSession(
     val events: StateFlow<List<SessionEvent>> = _events.asStateFlow()
     private val _devices = MutableStateFlow<List<UsbDevice>>(emptyList())
     val devices: StateFlow<List<UsbDevice>> = _devices.asStateFlow()
+    private val _calibration = MutableStateFlow<BoardCalibration?>(null)
+    /** The board's calibration (firmware 0.4.0+), or null when unknown or unsupported. */
+    val calibration: StateFlow<BoardCalibration?> = _calibration.asStateFlow()
+    @Volatile private var calibrationRefreshing = false
 
     @Volatile private var port: UsbCdcPort? = null
     @Volatile private var client: CommandClient? = null
@@ -226,6 +232,7 @@ class WearableSession(
                 client = commandClient
                 _capabilities.value = null
                 _commands.value = CommandState()
+                _calibration.value = null
                 _pairing.value = PairingUi.Idle
                 startReader(opened, commandClient)
                 startTicker()
@@ -256,6 +263,7 @@ class WearableSession(
         currentDevice = null
         _capabilities.value = null
         _commands.value = CommandState()
+        _calibration.value = null
         _pairing.value = PairingUi.Idle
         if (reason != null) {
             log(reason, "The USB session ended. Pending pairings on the board are cancelled.")
@@ -304,6 +312,11 @@ class WearableSession(
                 if (previous == null) {
                     log("Board ready", "${record.device}, ${record.sampleRateHz} Hz" + if (record.commandsVersion != null) ", commands v${record.commandsVersion}" else ", telemetry only")
                     if (record.commandsVersion != null) scope.launch { refreshCommandState() }
+                }
+                // Another host (e.g. ARP-2040 Studio) changed the calibration: re-read it.
+                val known = _calibration.value
+                if (record.calRev != null && known != null && known.rev != record.calRev && !calibrationRefreshing) {
+                    scope.launch { runCatching { refreshCalibration() } }
                 }
             }
             is DeviceRecord.Response -> commandClient.onRecord(record)
@@ -512,6 +525,47 @@ class WearableSession(
         } catch (error: Exception) {
             _pairing.value = PairingUi.Error("The board didn't answer: ${error.message}")
         }
+    }
+
+    // ---- Calibration (firmware 0.4.0+) ---------------------------------------------------------------------------
+
+    /** Reads the board's calibration. Returns null when the firmware has no calibration commands. */
+    suspend fun refreshCalibration(): BoardCalibration? {
+        val commandClient = client ?: return null
+        calibrationRefreshing = true
+        try {
+            val info = _commands.value.info ?: commandClient.info()
+            if ("cal_get" !in info.ops) {
+                _calibration.value = null
+                return null
+            }
+            return commandClient.calibration().also { _calibration.value = it }
+        } finally {
+            calibrationRefreshing = false
+        }
+    }
+
+    /** Sends a calibration to the board (needs this tablet to be paired). [persist] stores it in the board's flash. */
+    suspend fun saveCalibration(calibration: Calibration, persist: Boolean, label: String): BoardCalibration {
+        val commandClient = client ?: throw CommandException("disconnected", null, "Connect the board first.")
+        val info = _commands.value.info ?: commandClient.info()
+        val result = commandClient.setCalibration(info.devicePub, calibration, persist)
+        _calibration.value = result
+        if (calibration.rateHz != _commands.value.status?.rateHz) synchronized(statsLock) { stats.resetSequence() }
+        log("Calibration", "$label (revision ${result.rev}${if (result.persisted) ", stored on the board" else ", not stored"})")
+        scope.launch { refreshCommandState() }
+        return result
+    }
+
+    suspend fun resetCalibration(): BoardCalibration {
+        val commandClient = client ?: throw CommandException("disconnected", null, "Connect the board first.")
+        val info = _commands.value.info ?: commandClient.info()
+        val result = commandClient.resetCalibration(info.devicePub)
+        _calibration.value = result
+        synchronized(statsLock) { stats.resetSequence() }
+        log("Calibration", "Reset to defaults (revision ${result.rev})")
+        scope.launch { refreshCommandState() }
+        return result
     }
 
     fun dismissPairingMessage() {
