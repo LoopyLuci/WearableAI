@@ -45,7 +45,7 @@ accel_board = (raw − ab) × as      gyro_board = raw − gb
 body        = mount(board)         then low-pass (lpf_hz), then clamp to ±4 g / ±2000 °/s
 ```
 
-Roll/pitch zero, height, stride and speed correction are stored on the board too, but applied by the apps. The apps also keep copies: Studio in its app data folder (`calibration/board-<id>.json` and `calibration/profiles/`), Wearables in its private files (`files/calibration/`).
+Roll/pitch zero, height, stride and speed correction are stored on the board too, but applied by the apps. The apps also keep copies: Studio in its app data folder (`calibration/board-last.json` and `calibration/profiles/`), Wearables in its private files (`files/calibration/`).
 
 - **Save to board** needs a paired app (the apps pair automatically over USB). Every change raises the board's `cal_rev`, which both apps watch.
 - **Reset** returns every value to the defaults (and the stream rate to 20 Hz).

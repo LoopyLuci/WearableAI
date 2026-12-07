@@ -738,9 +738,11 @@ pub fn calibration_profile_import(app: AppHandle, path: String) -> Result<Calibr
 pub fn calibration_remember(app: AppHandle, device: String, calibration: Calibration) -> Result<(), String> {
     calibration.validate()?;
     let dir = profiles_dir(&app)?.parent().map(Path::to_path_buf).ok_or("No calibration folder")?;
+    // The board's identity key changes at every boot, so one rolling copy is kept rather than one file per key.
     let id: String = device.chars().filter(|c| c.is_ascii_alphanumeric()).take(16).collect();
-    let profile = CalibrationProfile::new(&format!("Board {id}"), calibration, "Last calibration read from the board");
-    write_profile(&dir.join(format!("board-{}.json", if id.is_empty() { "unknown" } else { &id })), &profile)
+    let note = if id.is_empty() { "Last calibration read from the board".to_string() } else { format!("Last calibration read from the board (identity {id}…)") };
+    let profile = CalibrationProfile::new("Last board calibration", calibration, &note);
+    write_profile(&dir.join("board-last.json"), &profile)
 }
 
 #[cfg(test)]

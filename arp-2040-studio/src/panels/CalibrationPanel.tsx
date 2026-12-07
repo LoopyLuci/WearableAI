@@ -101,7 +101,8 @@ const GYRO_S = 3;
 
 type Wizard = 'gyro' | 'accel' | 'mount' | 'zero' | 'stride';
 
-const fmt = (v: number | null | undefined, d = 3) => (v === null || v === undefined || !Number.isFinite(v) ? '—' : v.toFixed(d));
+// Values that round to zero print as 0, never -0.
+const fmt = (v: number | null | undefined, d = 3) => (v === null || v === undefined || !Number.isFinite(v) ? '—' : v.toFixed(d).replace(/^-(?=0(\.0*)?$)/, ''));
 const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
 const toCalibration = (b: BoardCalibration | Calibration): Calibration => ({
   ab: b.ab, as: b.as, gb: b.gb, mount: b.mount, lpf_hz: b.lpf_hz, rate_hz: b.rate_hz,
@@ -433,7 +434,7 @@ export function CalibrationPanel({ connected, active, onOpenFirmware }: { connec
             app sees the same corrected data; Studio keeps a copy and named profiles.
           </>
         }
-        actions={<Button disabled={!connected || busy} onClick={() => void refresh()} data-testid="cal-refresh">Read from board</Button>}
+        actions={<Button disabled={!connected || busy} onClick={() => { setMessage(''); void refresh(); }} data-testid="cal-refresh">Read from board</Button>}
       />
 
       {!connected && <Notice tone="muted">Connect the board (Studio connects automatically when it’s plugged in).</Notice>}

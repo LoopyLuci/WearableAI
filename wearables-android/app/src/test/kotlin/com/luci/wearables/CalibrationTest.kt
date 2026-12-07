@@ -198,7 +198,7 @@ class CalibrationTest {
         store.delete("Desk")
         assertEquals(1, store.list().size)
         store.rememberBoard("abcdef0123", Calibration())
-        assertTrue(dir.resolve("board-abcdef0123.json").isFile)
+        assertTrue(dir.resolve("board-last.json").isFile)
         dir.deleteRecursively()
     }
 }

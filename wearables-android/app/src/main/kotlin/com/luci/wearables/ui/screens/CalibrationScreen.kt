@@ -74,7 +74,8 @@ private const val GYRO_SECONDS = 3.0
 private const val CAPTURE_SECONDS = 1.5
 private const val LIVE_SECONDS = 10.0
 
-private fun f(v: Double?, d: Int = 3) = if (v == null || !v.isFinite()) "—" else String.format(Locale.ROOT, "%.${d}f", v)
+// Values that round to zero print as 0, never -0.
+private fun f(v: Double?, d: Int = 3) = if (v == null || !v.isFinite()) "—" else String.format(Locale.ROOT, "%.${d}f", v).replace(Regex("^-(?=0(\\.0*)?$)"), "")
 private fun f3(v: List<Double>, d: Int = 3) = v.joinToString("  ") { f(it, d) }
 private fun f3(v: DoubleArray, d: Int = 3) = f3(v.toList(), d)
 
@@ -266,7 +267,7 @@ fun CalibrationScreen(container: AppContainer, openBoard: () -> Unit) {
         }
         val cal = b.calibration
 
-        SectionCard("On the board", icon = Icons.Outlined.Tune, trailing = { TextButton(onClick = { refresh() }) { Text("Refresh") } }) {
+        SectionCard("On the board", icon = Icons.Outlined.Tune, trailing = { TextButton(onClick = { message = null; refresh() }) { Text("Refresh") } }) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 StatusPill(if (b.isDefault) "Not calibrated" else "Calibrated", if (b.isDefault) signals.idle else signals.good)
                 StatusPill(if (b.persisted) "Stored on board" else "Not stored", if (b.persisted) signals.good else signals.warn)

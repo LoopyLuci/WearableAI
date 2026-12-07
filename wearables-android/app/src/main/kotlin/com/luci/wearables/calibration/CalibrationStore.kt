@@ -33,9 +33,11 @@ class CalibrationStore(private val dir: File) {
     /** Keeps a copy of what the board reported (host-side backup). */
     fun rememberBoard(devicePub: String, calibration: Calibration) {
         if (!calibration.isValid) return
-        val id = devicePub.filter { it.isLetterOrDigit() }.take(16).ifEmpty { "unknown" }
+        // The board's identity key changes at every boot, so one rolling copy is kept rather than one file per key.
+        val id = devicePub.filter { it.isLetterOrDigit() }.take(16)
+        val notes = if (id.isEmpty()) "Last calibration read from the board" else "Last calibration read from the board (identity $id…)"
         dir.mkdirs()
-        write(File(dir, "board-$id.json"), CalibrationProfile("Board $id", calibration, notes = "Last calibration read from the board").toJson().toString(2))
+        write(File(dir, "board-last.json"), CalibrationProfile("Last board calibration", calibration, notes = notes).toJson().toString(2))
     }
 
     private fun write(target: File, text: String) {

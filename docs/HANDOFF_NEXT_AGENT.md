@@ -1,10 +1,20 @@
 # WearableAI Implementation Handoff
 
-**Last updated:** 2026-12-06, evening ET (America/New_York)
+**Last updated:** 2026-12-06, about 9:10 PM ET (America/New_York)
 
 ## Status
 
 The requested backlog (items 0-7) was worked through in order, in small slices. Each slice was tested, committed, and pushed to `origin/main` with a normal push. Flashing and hardware validation are now done from Studio (see "GUI-only slice"). The Kindle is now prepared (see "Kindle OTG prep run"); what remains is moving the board onto the Kindle's OTG adapter, and choosing a production board. `docs/PROJECT_AUDIT_AND_ROADMAP.md` remains the acceptance register, and `docs/PARITY_AND_PRODUCTION_READINESS.md` holds the current parity matrix and readiness plan.
+
+## Calibration (2026-12-06, about 8:00-9:10 PM ET)
+
+The owner asked for calibration tools for speed, height, angle and acceleration in both GUIs. Guide: [CALIBRATION.md](CALIBRATION.md); decision: [ADR 0004](adr/0004-calibration-storage.md) (stored and applied on the board).
+
+- **Sensors:** the board has only the LSM6DSOX accelerometer (±4 g) and gyroscope (±2000 °/s), plus an unused microphone. No barometer, magnetometer or GPS, so elevation and heading are shown as not measurable, and speed is an estimate (steps × stride). ZUPT isn't offered (it needs foot mounting).
+- **Firmware 0.4.0:** new ops `cal_get`, `cal_set`, `cal_reset`; settings record v2 (v1 still loads); the board applies accel offset/scale, gyro bias, mounting rotation and a low-pass, and stores the angle zero, height, stride, speed correction and boot stream rate. `capabilities` adds `cal_rev` and `calibrated`.
+- **Studio:** Calibration tab with five wizards (gyro bias, six-position accelerometer with auto-capture, mounting, angle zero, stride/height/speed), live readouts, rate and filter settings, manual editing, and profiles (save, load, export, import, delete). Host copy in `%APPDATA%\com.luci.arp2040.studio\calibration`.
+- **Wearables:** a Calibrate screen with the same wizards and profiles (SAF export and import), sharing the board's calibration.
+- **Verified on the board through Studio's GUI only (CDP harness):** flashed 0.4.0 from the Firmware tab (automatic backup first); gyro bias wizard (rotation at rest went from about 0.5 °/s to under 0.1 °/s), angle zero, height, 5 Hz filter, profile save, reset and profile load; Validation 54 of 54 on 0.4.0 (`arp-2040/tests/hardware/results/2026-12-06-studio-validation-0.4.0.json`); calibration survived a reflash and restart. The six-position and walk wizards need the board moved by hand, so only their first capture was exercised. Wearables built, 50 JVM tests passed, installed on the Kindle and the Calibrate screen rendered (no board on the Kindle, so no live data there).
 
 ## Wearables Android app (2026-12-06, evening ET)
 

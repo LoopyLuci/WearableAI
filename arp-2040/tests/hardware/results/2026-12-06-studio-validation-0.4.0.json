@@ -1,0 +1,342 @@
+{
+  "aborted": null,
+  "checks": [
+    {
+      "detail": "100 samples, 20.0 Hz, 0 gaps",
+      "group": "Telemetry and read-only commands",
+      "name": "Telemetry streams at about 20 Hz with no sequence gaps",
+      "pass": true
+    },
+    {
+      "detail": "{\"accel_unit\":\"g\",\"audio\":false,\"cal_rev\":6,\"calibrated\":true,\"commands\":1,\"device\":\"nano-rp2040-connect\",\"gyro_unit\":\"dps\",\"imu\":true,\"init_error\":null,\"protocol\":\"arp2040-jsonl\",\"sample_rate_hz\":20,\"sensor_rate_hz\":104,\"type\":\"capabilities\",\"version\":1}",
+      "group": "Telemetry and read-only commands",
+      "name": "Capabilities advertise commands:1 and keep the v1 fields",
+      "pass": true
+    },
+    {
+      "detail": "238292",
+      "group": "Telemetry and read-only commands",
+      "name": "ping",
+      "pass": true
+    },
+    {
+      "detail": "firmware=\"0.4.0\" confirm_mode=\"host\" paired_hosts=1",
+      "group": "Telemetry and read-only commands",
+      "name": "info: firmware 0.4.0, rng ok, radios disabled, RAM-only pairings, USB-only pairing",
+      "pass": true
+    },
+    {
+      "detail": "\"host\"",
+      "group": "Telemetry and read-only commands",
+      "name": "Pairing confirmation mode is the default (Studio confirmation)",
+      "pass": true
+    },
+    {
+      "detail": "{\"commands_received\":29,\"commands_rejected\":0,\"confirm_mode\":\"host\",\"imu\":true,\"pairing_pending\":false,\"rate_hz\":20,\"reset_pending\":false,\"samples\":4759,\"stream\":true}",
+      "group": "Telemetry and read-only commands",
+      "name": "status: IMU ready, streaming at 20 Hz, nothing pending",
+      "pass": true
+    },
+    {
+      "detail": "",
+      "group": "Telemetry and read-only commands",
+      "name": "challenge returns a 16-byte nonce",
+      "pass": true
+    },
+    {
+      "detail": "(Some(false), Some(\"not_paired\"), Some(-1))",
+      "group": "Rejections without a pairing",
+      "name": "set_stream from an unpaired host is rejected (not_paired, -1)",
+      "pass": true
+    },
+    {
+      "detail": "(Some(false), Some(\"unauthorized\"), Some(-9))",
+      "group": "Rejections without a pairing",
+      "name": "set_stream with no authentication is rejected (unauthorized, -9)",
+      "pass": true
+    },
+    {
+      "detail": "(Some(false), Some(\"not_paired\"), Some(-1))",
+      "group": "Rejections without a pairing",
+      "name": "unpair from an unpaired host is rejected (not_paired)",
+      "pass": true
+    },
+    {
+      "detail": "(Some(false), Some(\"no_pending_pairing\"), Some(-4))",
+      "group": "Rejections without a pairing",
+      "name": "pair_confirm with nothing pending is rejected (-4)",
+      "pass": true
+    },
+    {
+      "detail": "(Some(false), Some(\"not_paired\"), Some(-1))",
+      "group": "Rejections without a pairing",
+      "name": "set_confirm_mode from an unpaired host is rejected (not_paired)",
+      "pass": true
+    },
+    {
+      "detail": "(Some(false), Some(\"no_pending_reset\"), Some(-4))",
+      "group": "Rejections without a pairing",
+      "name": "reset_confirm with no pending reset is rejected (-4)",
+      "pass": true
+    },
+    {
+      "detail": "",
+      "group": "Rejections without a pairing",
+      "name": "The stream was not changed by the rejected commands",
+      "pass": true
+    },
+    {
+      "detail": "(Some(false), Some(\"bad_version\"), Some(-12))",
+      "group": "Malformed input",
+      "name": "Unsupported version is rejected (bad_version, -12)",
+      "pass": true
+    },
+    {
+      "detail": "{\"code\":-3,\"error\":\"unknown_op\",\"id\":901,\"ok\":false,\"op\":\"\",\"type\":\"resp\"}",
+      "group": "Malformed input",
+      "name": "Unknown op is rejected and not echoed (unknown_op, -3)",
+      "pass": true
+    },
+    {
+      "detail": "(Some(false), Some(\"bad_frame\"), Some(-3))",
+      "group": "Malformed input",
+      "name": "A garbage line is rejected (bad_frame, -3)",
+      "pass": true
+    },
+    {
+      "detail": "(Some(false), Some(\"bad_args\"), Some(-3))",
+      "group": "Malformed input",
+      "name": "pair_begin with a bad key is rejected (bad_args, -3)",
+      "pass": true
+    },
+    {
+      "detail": "(Some(false), Some(\"line_too_long\"), Some(-3))",
+      "group": "Malformed input",
+      "name": "An oversize line (>512 B) is rejected (line_too_long) and the next command works",
+      "pass": true
+    },
+    {
+      "detail": "",
+      "group": "Pairing request handling",
+      "name": "pair_begin returns the device key reported by info",
+      "pass": true
+    },
+    {
+      "detail": "device=\"857909\" studio=857909",
+      "group": "Pairing request handling",
+      "name": "The 6-digit comparison code equals Studio's X25519/BLAKE2b result",
+      "pass": true
+    },
+    {
+      "detail": "\"host\"",
+      "group": "Pairing request handling",
+      "name": "pair_begin asks for Studio confirmation (no gesture)",
+      "pass": true
+    },
+    {
+      "detail": "",
+      "group": "Pairing request handling",
+      "name": "status shows the pairing pending",
+      "pass": true
+    },
+    {
+      "detail": "(Some(false), Some(\"busy\"), Some(-6))",
+      "group": "Pairing request handling",
+      "name": "A second pair_begin while one is pending is busy (-6)",
+      "pass": true
+    },
+    {
+      "detail": "",
+      "group": "Pairing request handling",
+      "name": "pair_cancel clears the pending pairing",
+      "pass": true
+    },
+    {
+      "detail": "(Some(false), Some(\"unauthorized\"), Some(-9))",
+      "group": "Pairing request handling",
+      "name": "pair_confirm with a wrong key is unauthorized and abandons the request",
+      "pass": true
+    },
+    {
+      "detail": "1373 commands; 50 samples, 20.0 Hz, 0 gaps bad lines=0",
+      "group": "Telemetry under command load",
+      "name": "No telemetry gaps and every line parses while commands interleave for 2 s",
+      "pass": true
+    },
+    {
+      "detail": "",
+      "group": "Telemetry under command load",
+      "name": "Device identity is unchanged and nothing was paired by the rejections",
+      "pass": true
+    },
+    {
+      "detail": "{\"commands_received\":1429,\"commands_rejected\":13,\"confirm_mode\":\"host\",\"imu\":true,\"pairing_pending\":false,\"rate_hz\":20,\"reset_pending\":false,\"samples\":4812,\"stream\":true}",
+      "group": "Telemetry under command load",
+      "name": "Rejection counters advanced and the stream is still 20 Hz",
+      "pass": true
+    },
+    {
+      "detail": "(Some(true), None, None)",
+      "group": "Gesture-free pairing and authenticated commands",
+      "name": "Pairing completes with Studio confirmation only (no gesture)",
+      "pass": true
+    },
+    {
+      "detail": "2",
+      "group": "Gesture-free pairing and authenticated commands",
+      "name": "info reports one more paired host",
+      "pass": true
+    },
+    {
+      "detail": "(Some(true), None, None)",
+      "group": "Gesture-free pairing and authenticated commands",
+      "name": "set_stream 10 Hz is accepted",
+      "pass": true
+    },
+    {
+      "detail": "40 samples, 10.0 Hz, 0 gaps",
+      "group": "Gesture-free pairing and authenticated commands",
+      "name": "Telemetry cadence follows 10 Hz",
+      "pass": true
+    },
+    {
+      "detail": "(Some(false), Some(\"stale_challenge\"), Some(-5))",
+      "group": "Gesture-free pairing and authenticated commands",
+      "name": "Replaying the same challenge is rejected (stale_challenge, -5)",
+      "pass": true
+    },
+    {
+      "detail": "(Some(false), Some(\"bad_args\"), Some(-3))",
+      "group": "Gesture-free pairing and authenticated commands",
+      "name": "An invalid rate is rejected (bad_args)",
+      "pass": true
+    },
+    {
+      "detail": "(Some(true), None, None)",
+      "group": "Gesture-free pairing and authenticated commands",
+      "name": "set_stream off is accepted",
+      "pass": true
+    },
+    {
+      "detail": "",
+      "group": "Gesture-free pairing and authenticated commands",
+      "name": "No IMU records while streaming is off; commands still answer",
+      "pass": true
+    },
+    {
+      "detail": "(Some(true), None, None)",
+      "group": "Gesture-free pairing and authenticated commands",
+      "name": "set_stream is restored to 20 Hz",
+      "pass": true
+    },
+    {
+      "detail": "60 samples, 20.0 Hz, 0 gaps",
+      "group": "Gesture-free pairing and authenticated commands",
+      "name": "Telemetry is back at about 20 Hz",
+      "pass": true
+    },
+    {
+      "detail": "(Some(false), Some(\"bad_args\"), Some(-3))",
+      "group": "Strict mode (face-down confirmation) switch",
+      "name": "An unknown confirmation mode is rejected (bad_args)",
+      "pass": true
+    },
+    {
+      "detail": "{\"confirm_mode\":\"face_down\",\"persisted\":true}",
+      "group": "Strict mode (face-down confirmation) switch",
+      "name": "A paired host can switch on strict mode, and the board stores it in flash",
+      "pass": true
+    },
+    {
+      "detail": "\"face_down\"",
+      "group": "Strict mode (face-down confirmation) switch",
+      "name": "In strict mode pair_begin asks for the face-down hold",
+      "pass": true
+    },
+    {
+      "detail": "(Some(false), Some(\"confirm_required\"), Some(-1))",
+      "group": "Strict mode (face-down confirmation) switch",
+      "name": "In strict mode Studio confirmation alone is refused (confirm_required)",
+      "pass": true
+    },
+    {
+      "detail": "(Some(false), Some(\"confirm_required\"), Some(-1))",
+      "group": "Strict mode (face-down confirmation) switch",
+      "name": "In strict mode a reset needs the gesture (reset_confirm refused)",
+      "pass": true
+    },
+    {
+      "detail": "",
+      "group": "Strict mode (face-down confirmation) switch",
+      "name": "pair_cancel also cancels a pending reset",
+      "pass": true
+    },
+    {
+      "detail": "(Some(true), None, None)",
+      "group": "Strict mode (face-down confirmation) switch",
+      "name": "Strict mode is switched off again (back to Studio confirmation)",
+      "pass": true
+    },
+    {
+      "detail": "(Some(true), None, None)",
+      "group": "Unpair",
+      "name": "unpair succeeds",
+      "pass": true
+    },
+    {
+      "detail": "(Some(false), Some(\"not_paired\"), Some(-1))",
+      "group": "Unpair",
+      "name": "After unpair, set_stream is rejected again (not_paired)",
+      "pass": true
+    },
+    {
+      "detail": "",
+      "group": "Reset all pairings (Studio-confirmed)",
+      "name": "A pairing exists before the reset",
+      "pass": true
+    },
+    {
+      "detail": "",
+      "group": "Reset all pairings (Studio-confirmed)",
+      "name": "reset_pairings asks for Studio confirmation and returns a request nonce",
+      "pass": true
+    },
+    {
+      "detail": "(Some(false), Some(\"no_pending_reset\"), Some(-4))",
+      "group": "Reset all pairings (Studio-confirmed)",
+      "name": "reset_confirm with the wrong nonce is rejected (no_pending_reset)",
+      "pass": true
+    },
+    {
+      "detail": "(Some(true), None, None)",
+      "group": "Reset all pairings (Studio-confirmed)",
+      "name": "reset_confirm clears every pairing and emits pairings_reset",
+      "pass": true
+    },
+    {
+      "detail": "",
+      "group": "Reset all pairings (Studio-confirmed)",
+      "name": "The device identity rotated and no pairings remain",
+      "pass": true
+    },
+    {
+      "detail": "(Some(false), Some(\"not_paired\"), Some(-1))",
+      "group": "Reset all pairings (Studio-confirmed)",
+      "name": "The old pairing key no longer works",
+      "pass": true
+    }
+  ],
+  "failed": 0,
+  "finishedAtMs": 1796608594059,
+  "firmware": "0.4.0",
+  "options": {
+    "pairing": true,
+    "persistence": false,
+    "reset": true
+  },
+  "passed": 54,
+  "port": "COM20",
+  "runner": "ARP-2040 Studio",
+  "startedAtMs": 1796608573910,
+  "suite": "arp2040 command channel hardware validation"
+}
