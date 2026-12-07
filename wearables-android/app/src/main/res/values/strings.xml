@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">Wearables</string>
+    <string name="session_channel">Wearable connection</string>
+    <string name="session_channel_description">Shown while Wearables is reading the board over USB.</string>
+</resources>

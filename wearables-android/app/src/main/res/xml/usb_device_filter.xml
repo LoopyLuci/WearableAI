@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Arduino Nano RP2040 Connect (VID 0x2341, PID 0x005E) running the arp2040 firmware. -->
+    <usb-device vendor-id="9025" product-id="94" />
+</resources>
