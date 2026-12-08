@@ -17,6 +17,7 @@ KNOWN_BOARDS = {
     "0x2341:0x0043": {"board": "arduino:avr:uno",    "mcu": "ATmega328P", "flash_kb": 32, "sram_kb": 2, "clock_mhz": 16},
     "0x2341:0x0001": {"board": "arduino:avr:uno",    "mcu": "ATmega328P", "flash_kb": 32, "sram_kb": 2, "clock_mhz": 16},
     "0x2341:0x005E": {"board": "rp2040:rp2040:nano_rp2040_connect", "mcu": "RP2040", "flash_kb": 16384, "sram_kb": 264, "clock_mhz": 133},
+    "0x2886:0x802D": {"board": "Seeeduino:samd:seeed_wio_terminal", "mcu": "ATSAMD51P19", "flash_kb": 512, "sram_kb": 192, "clock_mhz": 120},
     "0x2E8A:0x000A": {"board": "rp2040:rp2040:nano_rp2040_connect", "mcu": "RP2040", "flash_kb": 16384, "sram_kb": 264, "clock_mhz": 133},
     "0x239A:0x8020": {"board": "rp2040:rp2040:pico", "mcu": "RP2040", "flash_kb": 2048, "sram_kb": 264, "clock_mhz": 133},
     "0x10C4:0xEA60": {"board": "esp32:esp32:generic", "mcu": "ESP32", "flash_kb": 4096, "sram_kb": 520, "clock_mhz": 240},
