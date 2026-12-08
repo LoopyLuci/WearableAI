@@ -1,5 +1,5 @@
 //! One-click "Doctor": checks everything Studio depends on (tools, the board and its firmware,
-//! the serial port, local services, the model runtime, the Kindle) and repairs what it can.
+//! the serial port, local services, the model runtime, a phone, tablet or e-reader) and repairs what it can.
 
 use crate::board;
 use crate::jobs::{self, JobHandle};
@@ -96,7 +96,7 @@ fn check_tools(app: &AppHandle, out: &mut Vec<Finding>) {
                 "Tools",
                 &tool.name,
                 "warn",
-                "Install Android platform-tools to use the Kindle panel.",
+                "Install Android platform-tools to use the Mobile panel.",
                 None,
             )),
         }
@@ -301,7 +301,7 @@ fn check_models(out: &mut Vec<Finding>) {
     }
 }
 
-fn check_kindle(out: &mut Vec<Finding>) {
+fn check_mobile(out: &mut Vec<Finding>) {
     let Some((adb, _)) = tools::locate_adb() else {
         return;
     };
@@ -312,9 +312,9 @@ fn check_kindle(out: &mut Vec<Finding>) {
     let online: Vec<_> = devices.iter().filter(|d| d.state == "device").collect();
     if online.is_empty() {
         out.push(finding(
-            "kindle",
-            "Kindle",
-            "Kindle over ADB",
+            "mobile",
+            "Mobile",
+            "Mobile device over ADB",
             "info",
             "No Android device connected (only needed for the OTG test).",
             None,
@@ -325,9 +325,9 @@ fn check_kindle(out: &mut Vec<Finding>) {
             .map(|d| format!("{} {}", d.model.clone().unwrap_or_default(), d.serial))
             .collect();
         out.push(finding(
-            "kindle",
-            "Kindle",
-            "Kindle over ADB",
+            "mobile",
+            "Mobile",
+            "Mobile device over ADB",
             "ok",
             names.join(", "),
             None,
@@ -369,9 +369,9 @@ pub fn run_checks(app: &AppHandle, job: &JobHandle) -> Vec<Finding> {
     job.step("Models");
     check_models(&mut out);
     job.step_done("Models", true, "");
-    job.step("Kindle");
-    check_kindle(&mut out);
-    job.step_done("Kindle", true, "");
+    job.step("Mobile");
+    check_mobile(&mut out);
+    job.step_done("Mobile", true, "");
     job.step("Studio data");
     check_storage(app, &mut out);
     job.step_done("Studio data", true, "");
@@ -422,7 +422,7 @@ pub fn doctor_run(app: AppHandle, repair: bool) -> Result<u64, String> {
         "Board",
         "Services",
         "Models",
-        "Kindle",
+        "Mobile",
         "Studio data",
     ];
     if repair {

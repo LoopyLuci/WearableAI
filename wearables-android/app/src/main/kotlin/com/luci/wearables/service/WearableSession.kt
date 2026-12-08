@@ -313,7 +313,7 @@ class WearableSession(
                     log("Board ready", "${record.device}, ${record.sampleRateHz} Hz" + if (record.commandsVersion != null) ", commands v${record.commandsVersion}" else ", telemetry only")
                     if (record.commandsVersion != null) scope.launch { refreshCommandState() }
                 }
-                // Another host (e.g. ARP-2040 Studio) changed the calibration: re-read it.
+                // Another host (e.g. WearableAI Studio) changed the calibration: re-read it.
                 val known = _calibration.value
                 if (record.calRev != null && known != null && known.rev != record.calRev && !calibrationRefreshing) {
                     scope.launch { runCatching { refreshCalibration() } }

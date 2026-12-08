@@ -44,7 +44,7 @@ if ($Phase -eq 'preflight') {
   $report.ready = ($report.usbHost -eq 'true') -and ($report.wearables -eq 'installed')
   [pscustomobject]$report | Format-List
   if ($report.usbHost -ne 'true') { Write-Warning 'The Kindle does not report USB host support; OTG cannot work.' }
-  if ($report.wearables -ne 'installed') { Write-Warning 'Install the Wearables app first: Studio > Kindle > Build, then Install and open Wearables.' }
+  if ($report.wearables -ne 'installed') { Write-Warning 'Install the Wearables app first: Studio > Mobile > Build, then Install and open Wearables.' }
   Write-Host 'Next: follow docs/KINDLE_OTG_TEST.md (move the Arduino to the OTG adapter), then run -Phase collect.'
   return
 }

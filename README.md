@@ -1,6 +1,6 @@
 # WearableAI
 
-Personal wearable AI assistant built from scratch for the Arduino Nano RP2040 Connect.
+Personal wearable AI assistant for IoT-type devices. The ARP-2040 (Arduino Nano RP2040 Connect) is one supported board; others, such as the Seeed Wio Terminal, are supported too.
 
 ## What this is
 
@@ -11,13 +11,15 @@ A complete firmware + host-tools + mobile-server + desktop-server codebase for a
 - `arp-2040/` — RP2040 firmware (FreeRTOS, C++17), host tools, emulators, model compilers
 - `arduino-mcp-toolkit/` — MCP server with 37 tools for Arduino control, TinyML, mesh, OTA
 - `arduino-dashboard/` — FastAPI + WebSocket dashboard with serial/BLE/Wi-Fi transports
-- `arp-2040-studio/` — ARP-2040 Studio, the Tauri desktop workbench (flash, validate, pair, Kindle tab)
+- `arp-2040-studio/` — WearableAI Studio, the Tauri desktop workbench (flash, validate, pair, Mobile tab for phones, tablets and e-readers)
 - `wearables-android/` — **Wearables**, the wearable's own Android app (Kotlin, Jetpack Compose, `com.luci.wearables`). It can use ModelMistress and MobileAgents as routers; see `docs/WEARABLES_ANDROID_DESIGN.md`
 - `docs/` — Design blueprint, HAL spec, protocol spec, build plans
 
-## Hardware target
+## Hardware targets
 
-- **Arduino Nano RP2040 Connect** — RP2040 dual-core 133 MHz + NINA-W102 Wi-Fi/Bluetooth
+WearableAI targets IoT-type devices in general. The boards below are the ones supported today (the `arp-2040/` firmware directory and the `arp2040-*` protocol identifiers keep their names).
+
+- **ARP-2040: Arduino Nano RP2040 Connect** — RP2040 dual-core 133 MHz + NINA-W102 Wi-Fi/Bluetooth
 - Onboard: LSM6DSOX IMU, MP34DT06J MEMS mic, ATECC608A crypto, 16 MB QSPI flash
 
 ## Key features

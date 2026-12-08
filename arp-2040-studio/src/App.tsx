@@ -9,7 +9,7 @@ import { dispatchDeviceRecords } from './deviceChannel';
 import { FirmwarePanel } from './panels/FirmwarePanel';
 import { ValidationPanel } from './panels/ValidationPanel';
 import { ServicesPanel } from './panels/ServicesPanel';
-import { KindlePanel } from './panels/KindlePanel';
+import { MobilePanel } from './panels/MobilePanel';
 import { DoctorPanel } from './panels/DoctorPanel';
 import { PairingSecurity } from './panels/PairingSecurity';
 import { CalibrationPanel } from './panels/CalibrationPanel';
@@ -23,7 +23,7 @@ type Tab =
   | 'models'
   | 'integrations'
   | 'services'
-  | 'kindle'
+  | 'mobile'
   | 'build'
   | 'cli'
   | 'protocols'
@@ -39,7 +39,7 @@ const TABS: Array<[Tab, string]> = [
   ['models', 'Models'],
   ['integrations', 'Integrations'],
   ['services', 'Services'],
-  ['kindle', 'Kindle'],
+  ['mobile', 'Mobile'],
   ['build', 'Build'],
   ['cli', 'CLI'],
   ['protocols', 'Protocols'],
@@ -56,10 +56,12 @@ function tabFromDeepLink(url: string): Tab | null {
   }
   if (parsed.protocol !== 'wearableai:' || parsed.hostname.toLowerCase() !== 'open') return null;
   const screen = parsed.pathname.replace(/^\/+|\/+$/g, '').split('/')[0]?.toLowerCase() ?? '';
-  return TABS.find(([tab]) => tab === screen)?.[0] ?? 'devices';
+  // "kindle" is the old name of the Mobile screen; links using it keep working.
+  const name = screen === 'kindle' ? 'mobile' : screen;
+  return TABS.find(([tab]) => tab === name)?.[0] ?? 'devices';
 }
 
-const JOB_TABS: Tab[] = ['firmware', 'validation', 'calibration', 'services', 'kindle', 'doctor'];
+const JOB_TABS: Tab[] = ['firmware', 'validation', 'calibration', 'services', 'mobile', 'doctor'];
 
 interface Device {
   id: string;
@@ -377,7 +379,7 @@ function loadTelemetryHistory(): number {
 export default function App() {
   const [tab, setTab] = useState<Tab>('devices');
   const [devices, setDevices] = useState<Device[]>([]);
-  const [log, setLog] = useState('ARP-2040 Studio ready');
+  const [log, setLog] = useState('WearableAI Studio ready');
   const [selected, setSelected] = useState<string | null>(null);
   const logRef = useRef<HTMLDivElement>(null);
   const [sizes, setSizes] = useState<PaneSizes>(loadSizes);
@@ -985,7 +987,7 @@ export default function App() {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100vh', background: '#0b1020', color: '#e6edf6' }}>
       <header style={{ padding: '10px 14px', background: '#111827', color: '#f3f6fb', display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid #263244' }}>
-        <div style={{ fontWeight: 600 }}>ARP-2040 Studio</div>
+        <div style={{ fontWeight: 600 }}>WearableAI Studio</div>
         <nav aria-label="Main navigation" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
           {TABS.map(([t, label]) => (
             <button key={t} data-tab={t} aria-current={tab === t ? 'page' : undefined} onClick={() => setTab(t)} style={{ background: tab === t ? '#1d4ed8' : '#1f2937', color: '#f8fafc', border: '1px solid #334155', borderRadius: 6, padding: '7px 11px', cursor: 'pointer' }}>
@@ -1167,7 +1169,7 @@ export default function App() {
                   validation: 'Run the full hardware suite on the connected board, pairing included, and keep the results.',
                   calibration: 'Calibrate the accelerometer, gyro, mounting, angle zero and stride with guided steps. Stored on the board and shared with the Wearables app.',
                   services: 'Start, stop and check ComputeFabric, TransferDaemon and ModelMistress; pair ComputeFabric nodes.',
-                  kindle: 'Prepare the Kindle for the OTG test, build and install the Wearables app and collect the report over ADB.',
+                  mobile: 'Prepare a phone, tablet or e-reader for the OTG test, build and install the Wearables app and collect the report over ADB.',
                   doctor: 'One click to check tools, the board, services and models, and repair what Studio can.',
                 }[tab as 'firmware']}
               </p>
@@ -1212,9 +1214,9 @@ export default function App() {
               <ServicesPanel active={tab === 'services'} computeFabricUrl={computeFabricUrl.trim()} />
             </div>
           )}
-          {visited.has('kindle') && (
-            <div style={{ display: tab === 'kindle' ? 'block' : 'none' }}>
-              <KindlePanel active={tab === 'kindle'} wearablesPath={wearablesPath} />
+          {visited.has('mobile') && (
+            <div style={{ display: tab === 'mobile' ? 'block' : 'none' }}>
+              <MobilePanel active={tab === 'mobile'} wearablesPath={wearablesPath} />
             </div>
           )}
           {visited.has('calibration') && (
@@ -1487,7 +1489,7 @@ export default function App() {
               <p style={{ color: '#aab6c8' }}>
                 Runs fixed, read-only Arduino CLI and ADB discovery commands. MobileAgents' own instrumentation
                 suite runs through its isolated Gradle gate; no free-form shell command is executed. The wearable's
-                Android app is Wearables (Kindle tab), not MobileAgents.
+                Android app is Wearables (Mobile tab), not MobileAgents.
               </p>
               <button type="button" disabled={!tauriReady || inventoryLoading} onClick={inspectHostDevices}>
                 {inventoryLoading ? 'Inspecting devices…' : 'Inspect Arduino and Android devices'}
@@ -1834,7 +1836,7 @@ export default function App() {
               <section aria-label="Transferd status" style={{ background: '#111827', border: '1px solid #263244', borderRadius: 8, padding: 16, maxWidth: 900, marginTop: 12 }}>
                 <h4 style={{ marginTop: 0 }}>Transferd desktop · authenticated, read-only status</h4>
                 <p style={{ color: '#aab6c8', fontSize: 12 }}>
-                  Enable “Allow ARP-2040 Studio to read this node’s status” in Transferd Settings. Studio reads the
+                  Enable “Allow WearableAI Studio to read this node’s status” in Transferd Settings. Studio reads the
                   bridge control file in the native backend; its bearer token is not shown or saved in Studio. The
                   bridge listens on loopback and cannot perform pairing, transfers, or settings changes.
                 </p>
@@ -1933,7 +1935,7 @@ export default function App() {
                 </article>
                 <article style={{ background: '#111827', border: '1px solid #263244', borderRadius: 8, padding: 12 }}>
                   <h4 style={{ marginTop: 0 }}>Wearables (Android)</h4>
-                  <p>The wearable's own Android app (com.luci.wearables, wearables-android). The Kindle tab builds, installs and opens it, and collects its OTG report.</p>
+                  <p>The wearable's own Android app (com.luci.wearables, wearables-android). The Mobile tab builds, installs and opens it, and collects its OTG report.</p>
                 </article>
               </div>
             </div>

@@ -7,7 +7,7 @@ The wearable's own Android app: it connects to the ARP-2040 board over USB (OTG)
 
 ## Build and install without a terminal
 
-ARP-2040 Studio → **Kindle** tab → **Build the Wearables app**, then **Install and open Wearables…**. Studio finds this folder automatically (or set it in Settings → Wearables app project folder).
+WearableAI Studio → **Mobile** tab → **Build the Wearables app**, then **Install and open Wearables…**. Studio finds this folder automatically (or set it in Settings → Wearables app project folder).
 
 ## Build from a terminal
 

@@ -32,7 +32,7 @@ The owner's direction: the wearable needs its **own** Android app, "Wearables", 
 - **Routers:** ModelMistress via its exported `PairActivity` (`com.modelmistress.router.action.PAIR`, owner taps Allow, returns loopback base URL + key) and `POST /v1/chat/completions`; MobileAgents via its generic, owner-approved Agent Gateway `ma-gateway/1` (MobileAgents ADR-014, branch `feat/agent-gateway`, [summary](proposals/mobileagents-agent-gateway.md)); an on-device summary as the last fallback. Only derived motion summaries leave the app unless the owner turns on raw-sample sharing.
 - **Verified:** `:app:testDebugUnitTest` (36 tests), `:app:lintDebug` (abortOnError) and `:app:assembleDebug` on the PC; installed on the Kindle with `adb install -r` (`Success`, nothing uninstalled), `am start -W` `Status: ok`, process alive, empty crash buffer, about 105 MB PSS. Assist answered through the on-device fallback. CI job `android-wearables`.
 - **Not verified:** live board telemetry and pairing over OTG (the board and the Kindle are both on the PC).
-- **Studio:** the Kindle tab now builds (`kindle_build_wearables`), installs and opens Wearables, and its report reads Wearables logs. The MobileAgents instrumentation gate stays in the CLI tab.
+- **Studio:** the Mobile tab now builds (`kindle_build_wearables`), installs and opens Wearables, and its report reads Wearables logs. The MobileAgents instrumentation gate stays in the CLI tab.
 - **PATH fix (done, about 7:58 PM ET):** the stray quote in `C:\Program Files\PowerShell\7"` was in the **machine** PATH (not the user PATH). Only that entry was changed (elevated, UAC); both originals are backed up in `C:\Users\limpi\wai-shots\path-backup.txt`. A Gradle test run now passes with the plain PATH. Apps started before the fix keep the old PATH until restarted. Studio's cleaned-PATH workaround is harmless and stays.
 - **MobileAgents leftovers:** `X:\Projects\MobileAgents` still has uncommitted Wearable files (WearableScreen.kt, WearableProtocol.kt, JsonlWearableDecoderTest.kt) and the `usb.host` manifest line from the superseded approach. They were not touched; removing them waits on the owner's approval.
 
@@ -46,7 +46,7 @@ The owner's direction: the wearable needs its **own** Android app, "Wearables", 
 
 ## Kindle OTG prep run (2026-12-06, about 6:30-6:38 PM ET)
 
-Driven entirely through Studio's Kindle tab (CDP harness), then Studio was restarted normally.
+Driven entirely through Studio's Mobile tab (CDP harness), then Studio was restarted normally.
 
 - **Device:** Kindle Fire **KFTRWI** (product `trona`), serial `G8S1KT06151202JN`, **Android 9 (API 28)**, Fire OS build `PS7329.3851N`. Already ADB-authorized (state `device`), so no wait for Allow was needed. USB host (OTG) supported, port dual-role (`supported_modes=dual`, currently `ufp`/device), Wi-Fi `192.168.69.248`.
 - **Preflight (Studio panel and `kindle-otg-check.ps1 -Phase preflight`):** `ready : True`.
@@ -173,7 +173,7 @@ The CI run for `08646d0` failed only in build-firmware: a clean install of the a
 
 ## Needs the user
 
-1. **Physical only (Kindle OTG test):** the Kindle is connected, authorized and has Wearables installed. Unplug the Kindle from the PC and the board from the PC; plug board -> USB cable -> OTG adapter -> Kindle; allow Wearables to use the Nano RP2040 Connect (2341:005E) when Android asks; watch 60 s of IMU samples with no sequence gaps; unplug/replug once; export the CSV. Then plug the Kindle (and the board) back into the PC and press **Collect report** in Studio's Kindle tab.
+1. **Physical only (Kindle OTG test):** the Kindle is connected, authorized and has Wearables installed. Unplug the Kindle from the PC and the board from the PC; plug board -> USB cable -> OTG adapter -> Kindle; allow Wearables to use the Nano RP2040 Connect (2341:005E) when Android asks; watch 60 s of IMU samples with no sequence gaps; unplug/replug once; export the CSV. Then plug the Kindle (and the board) back into the PC and press **Collect report** in Studio's Mobile tab.
 2. **TransferDaemon** now uses the newer build (control hub listening). A live invite/accept with a second machine, and sending a test file, are still optional. Revert is in Services → TransferDaemon → Revert to previous.
 3. **Decisions:** the production board (EOL risk), the ADR 0002 defaults (now Studio confirmation by default, strict mode opt-in), whether to add the newer CI jobs as required checks, and whether to extend the Transferd GUI bridge.
 4. Optional: a person can try strict mode's face-down hold once (Settings → strict mode, then pair); the thresholds have not been exercised by hand.

@@ -68,7 +68,7 @@ fun BoardScreen(container: AppContainer) {
         if (caps?.commandsVersion == null) {
             SectionCard("Telemetry-only firmware") {
                 Banner(
-                    if (caps == null) "Waiting for the board to describe itself…" else "This firmware doesn't have the command channel. Flash 0.3.0 or newer from ARP-2040 Studio's Firmware tab.",
+                    if (caps == null) "Waiting for the board to describe itself…" else "This firmware doesn't have the command channel. Flash 0.3.0 or newer from WearableAI Studio's Firmware tab.",
                     signals.warn, Icons.Outlined.WarningAmber,
                 )
             }

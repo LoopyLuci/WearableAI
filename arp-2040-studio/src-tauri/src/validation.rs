@@ -997,7 +997,7 @@ fn run_suite(
     let failed = suite.results.len() - passed;
     let report = json!({
         "suite": "arp2040 command channel hardware validation",
-        "runner": "ARP-2040 Studio",
+        "runner": "WearableAI Studio",
         "startedAtMs": started,
         "finishedAtMs": jobs::now_ms(),
         "port": port,

@@ -1,4 +1,4 @@
-// Doctor: one click checks tools, board, port, services, models and the Kindle, and repairs
+// Doctor: one click checks tools, board, port, services, models and a mobile device, and repairs
 // what Studio can repair by itself.
 import { useState } from 'react';
 import { JobView, useJob, type JobSnapshot } from '../jobs';

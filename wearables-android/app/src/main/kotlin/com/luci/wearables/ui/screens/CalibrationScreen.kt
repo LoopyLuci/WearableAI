@@ -232,7 +232,7 @@ fun CalibrationScreen(container: AppContainer, openBoard: () -> Unit) {
             Text(
                 "The board's LSM6DSOX has a 3-axis accelerometer (±4 g) and a 3-axis gyroscope (±2000 °/s). There is no barometer and no " +
                     "magnetometer, so altitude/elevation and compass heading can't be measured. Speed is estimated from steps × stride. " +
-                    "Calibration is applied and stored on the board, so ARP-2040 Studio and this app share it.",
+                    "Calibration is applied and stored on the board, so WearableAI Studio and this app share it.",
                 style = MaterialTheme.typography.bodyMedium,
             )
         }
@@ -243,7 +243,7 @@ fun CalibrationScreen(container: AppContainer, openBoard: () -> Unit) {
         if (caps?.commandsVersion == null || unsupported) {
             SectionCard("Firmware update needed") {
                 Banner(
-                    if (caps == null) "Waiting for the board to describe itself…" else "This firmware has no calibration commands. Install 0.4.0 or newer from ARP-2040 Studio's Firmware tab.",
+                    if (caps == null) "Waiting for the board to describe itself…" else "This firmware has no calibration commands. Install 0.4.0 or newer from WearableAI Studio's Firmware tab.",
                     signals.warn, Icons.Outlined.WarningAmber,
                 )
             }
@@ -444,7 +444,7 @@ fun CalibrationScreen(container: AppContainer, openBoard: () -> Unit) {
             }
         }
 
-        SectionCard("Profiles", subtitle = "Shared format with ARP-2040 Studio", trailing = { TextButton(onClick = { importLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }) { Text("Import") } }) {
+        SectionCard("Profiles", subtitle = "Shared format with WearableAI Studio", trailing = { TextButton(onClick = { importLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }) { Text("Import") } }) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(value = profileName, onValueChange = { profileName = it }, label = { Text("Profile name") }, singleLine = true, modifier = Modifier.width(220.dp))
                 Button(enabled = profileName.isNotBlank(), onClick = {

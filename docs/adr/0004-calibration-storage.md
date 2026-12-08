@@ -4,7 +4,7 @@
 
 ## Context
 
-The owner wants to calibrate speed, height, angle and acceleration from both ARP-2040 Studio and the Wearables Android app, with no manual steps. The board (Nano RP2040 Connect) has an LSM6DSOX accelerometer and gyroscope and no barometer, magnetometer or GPS. Two apps, and later radio clients, read the same board.
+The owner wants to calibrate speed, height, angle and acceleration from both WearableAI Studio and the Wearables Android app, with no manual steps. The board (Nano RP2040 Connect) has an LSM6DSOX accelerometer and gyroscope and no barometer, magnetometer or GPS. Two apps, and later radio clients, read the same board.
 
 Options considered:
 
