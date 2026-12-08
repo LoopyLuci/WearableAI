@@ -229,3 +229,92 @@ def test_tinyml_artifacts_stay_out_of_the_repository():
     repo_models = (Path(__file__).parent.parent.parent / "arp-2040" / "models").resolve()
     assert pipeline.models_dir.resolve() != repo_models
     assert repo_models not in pipeline.models_dir.resolve().parents
+
+
+# ===== Firmware 0.4.x protocol (arp2040-jsonl v1 + command channel) =====
+
+CAPS = ('{"type":"capabilities","protocol":"arp2040-jsonl","version":1,"device":"nano_rp2040_connect",'
+        '"imu":"LSM6DSOX","sample_rate_hz":20,"sensor_rate_hz":104,"accel_unit":"g","gyro_unit":"dps",'
+        '"audio":false,"init_error":null,"commands":1}')
+IMU = '{"type":"imu","seq":5,"timestamp_ms":1200,"accel_g":[0.01,-0.02,0.98],"gyro_dps":[0.1,0.2,-0.3]}'
+
+
+def test_arp_jsonl_parses_capabilities_and_imu():
+    from arp_jsonl import parse_device_line, supports_commands
+    caps = parse_device_line(CAPS + "\r\n")
+    assert caps["device"] == "nano_rp2040_connect" and supports_commands(caps)
+    imu = parse_device_line(IMU)
+    assert imu["seq"] == 5 and imu["accel_g"][2] == 0.98
+
+
+def test_arp_jsonl_rejects_bad_records_and_ignores_legacy():
+    from arp_jsonl import parse_device_line, ProtocolError
+    assert parse_device_line("[HEARTBEAT] Uptime: 3 s") is None
+    assert parse_device_line("{not json") is None
+    with pytest.raises(ProtocolError):
+        parse_device_line('{"type":"imu","seq":1,"timestamp_ms":1,"accel_g":[9,0,0],"gyro_dps":[0,0,0]}')
+    with pytest.raises(ProtocolError):
+        parse_device_line(CAPS.replace('"version":1', '"version":2'))
+    with pytest.raises(ProtocolError):
+        parse_device_line('{"type":"x","pad":"' + "a" * 1100 + '"}')
+
+
+def test_arp_jsonl_command_framing():
+    import json
+    from arp_jsonl import build_command, ProtocolError
+    line = build_command("status", 7)
+    assert line.endswith("\n") and len(line) <= 512
+    assert json.loads(line) == {"v": 1, "id": 7, "op": "status"}
+    for bad_op in ("set_stream", "cal_set", "unpair", ""):
+        with pytest.raises(ProtocolError):
+            build_command(bad_op, 1)
+    for bad_id in (0, 2**31, True):
+        with pytest.raises(ProtocolError):
+            build_command("ping", bad_id)
+
+
+def _run_lines(lines):
+    sys.path.insert(0, str(Path(__file__).parent.parent / "backend"))
+    import main
+    main.state.telemetry_log.clear()
+    main.state.info_requested = False
+
+    async def go():
+        for ln in lines:
+            await main._parse_telemetry_line(ln)
+
+    asyncio.run(go())
+    return main, [(p.type, p.data) for p in main.state.telemetry_log]
+
+
+def test_backend_parses_jsonl_and_keeps_legacy_fallback():
+    info = ('{"type":"resp","id":1,"op":"info","ok":true,"result":{"firmware":{"version":"0.4.0"}}}')
+    main, pts = _run_lines([CAPS, IMU, info, "[HEARTBEAT] Uptime: 12 s", "[INFO] hello"])
+    kinds = [k for k, _ in pts]
+    assert kinds == ["capabilities", "imu", "resp", "heartbeat", "log"]
+    assert main.state.connection.firmware_version == "0.4.0"
+    assert main.state.connection.board_type == "nano_rp2040_connect"
+    assert dict(pts)["heartbeat"]["uptime_s"] == 12
+
+
+def test_backend_flags_invalid_jsonl_record():
+    _, pts = _run_lines(['{"type":"imu","seq":1,"timestamp_ms":1,"accel_g":[1,2],"gyro_dps":[0,0,0]}'])
+    assert pts[0][0] == "protocol_error"
+
+
+def test_backend_requests_info_once_when_commands_advertised():
+    sent = []
+
+    class FakeTransport:
+        async def send_cmd(self, op):
+            sent.append(op)
+            return 1
+
+    sys.path.insert(0, str(Path(__file__).parent.parent / "backend"))
+    import main
+    main.state.transport = FakeTransport()
+    try:
+        _run_lines([CAPS, CAPS])
+        assert sent == ["info"]
+    finally:
+        main.state.transport = None

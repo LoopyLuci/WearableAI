@@ -133,6 +133,14 @@ class SerialTransport:
             logger.error(f"Read error: {e}")
             return None
 
+    async def send_cmd(self, op: str) -> int:
+        """Send a command-channel (firmware 0.4.x) read-only op. The reply is a `resp`
+        record that arrives on the normal telemetry stream, matched by the returned id."""
+        from arp_jsonl import MAX_ID, build_command
+        self._cmd_id = (getattr(self, "_cmd_id", 0) % MAX_ID) + 1
+        await self.write_line(build_command(op, self._cmd_id).rstrip("\n"))
+        return self._cmd_id
+
     async def write_line(self, line: str):
         """Write a line to serial port"""
         if not self.serial or not self.serial.is_open:

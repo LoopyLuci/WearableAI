@@ -113,6 +113,8 @@ class DashboardState:
         self.transport = None  # Active transport instance
         self.training_jobs: Dict[str, Dict[str, Any]] = {}
         self.training_progress: Dict[str, Dict[str, Any]] = {}
+        self.info_requested = False
+        self.capabilities: Optional[Dict[str, Any]] = None  # last arp2040-jsonl capabilities record
 
 state = DashboardState()
 
@@ -674,6 +676,13 @@ async def handle_ws_command(websocket: WebSocket, command: Dict[str, Any]):
                 await state.transport.send_command("WRITE", {"data": payload.get("data", "")})
                 await websocket.send_json({"type": "ack", "command": "serial_write"})
         
+        elif cmd_type == "device_command":
+            # Firmware 0.4.x command channel, read-only ops only (ping/info/status/challenge/cal_get).
+            if not state.transport or not hasattr(state.transport, "send_cmd"):
+                raise RuntimeError("No command-capable transport connected")
+            cmd_id = await state.transport.send_cmd(payload.get("op", ""))
+            await websocket.send_json({"type": "ack", "command": "device_command", "id": cmd_id})
+
         elif cmd_type == "get_telemetry_history":
             result = await get_telemetry_history(
                 payload.get("limit", 1000),
@@ -732,6 +741,50 @@ async def _wifi_telemetry_loop(transport):
         logger.error(f"WiFi telemetry loop error: {e}")
         await broadcast({"type": "error", "message": f"WiFi error: {e}"})
 
+def _jsonl_point(line: str, timestamp: str) -> Optional[TelemetryPoint]:
+    """Turn an arp2040-jsonl record into a telemetry point, updating connection state."""
+    from arp_jsonl import ProtocolError, parse_device_line
+    try:
+        rec = parse_device_line(line)
+    except ProtocolError as e:
+        return TelemetryPoint(timestamp=timestamp, type="protocol_error", data={"message": str(e)})
+    if rec is None:
+        return None
+    kind = rec["type"]
+    if kind == "capabilities":
+        state.capabilities = rec
+        state.connection.board_type = rec.get("device", state.connection.board_type)
+        return TelemetryPoint(timestamp=timestamp, type="capabilities", data=rec)
+    if kind == "imu":
+        return TelemetryPoint(timestamp=timestamp, type="imu", data={
+            "seq": rec["seq"], "timestamp_ms": rec["timestamp_ms"],
+            "accel_g": rec["accel_g"], "gyro_dps": rec["gyro_dps"],
+        })
+    if kind == "resp":
+        result = rec.get("result")
+        if rec.get("ok") and rec.get("op") == "info" and isinstance(result, dict):
+            fw = result.get("firmware")
+            if isinstance(fw, dict):
+                fw = fw.get("version")
+            if isinstance(fw, str):
+                state.connection.firmware_version = fw
+        return TelemetryPoint(timestamp=timestamp, type="resp", data=rec)
+    return TelemetryPoint(timestamp=timestamp, type=kind, data=rec)
+
+
+async def _request_info_once(capabilities: Dict[str, Any]):
+    """Ask a 0.4.x board for `info` (firmware version) once per capabilities announcement."""
+    from arp_jsonl import supports_commands
+    transport = state.transport
+    if supports_commands(capabilities) and hasattr(transport, "send_cmd") and not state.info_requested:
+        state.info_requested = True
+        try:
+            await transport.send_cmd("info")
+        except Exception as e:
+            state.info_requested = False
+            logger.warning(f"info request failed: {e}")
+
+
 async def _parse_telemetry_line(line: str):
     """Parse telemetry line from board and create telemetry point"""
     try:
@@ -740,7 +793,17 @@ async def _parse_telemetry_line(line: str):
             return
         
         timestamp = datetime.now(timezone.utc).isoformat()
-        
+
+        # Firmware 0.4.x speaks arp2040-jsonl; anything that is not such a record
+        # falls through to the legacy bracketed-text parser below.
+        if line.startswith("{"):
+            point = _jsonl_point(line, timestamp)
+            if point is not None:
+                await stream_telemetry(point)
+                if point.type == "capabilities":
+                    await _request_info_once(point.data)
+                return
+
         if line.startswith("[HEARTBEAT]"):
             # Parse heartbeat: "[HEARTBEAT] Uptime: 123 s"
             parts = line.split(":")
