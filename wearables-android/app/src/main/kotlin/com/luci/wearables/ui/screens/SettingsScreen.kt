@@ -3,6 +3,7 @@ package com.luci.wearables.ui.screens
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ArrowDownward
@@ -19,6 +20,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -26,6 +28,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -33,6 +36,10 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.luci.wearables.AppContainer
 import com.luci.wearables.BuildConfig
+import android.os.Build
+import com.luci.wearables.fabric.FabricException
+import com.luci.wearables.fabric.FabricInvite
+import com.luci.wearables.fabric.FabricPairing
 import com.luci.wearables.protocol.Hex
 import com.luci.wearables.router.RouterId
 import com.luci.wearables.settings.PerformanceProfile
@@ -41,6 +48,9 @@ import com.luci.wearables.ui.UiActions
 import com.luci.wearables.ui.components.ConfirmDialog
 import com.luci.wearables.ui.components.KeyValue
 import com.luci.wearables.ui.components.SectionCard
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun SettingsScreen(container: AppContainer, @Suppress("UNUSED_PARAMETER") actions: UiActions) {
@@ -98,6 +108,8 @@ fun SettingsScreen(container: AppContainer, @Suppress("UNUSED_PARAMETER") action
             ToggleRow("Forward impacts automatically", "When a sharp impact is detected, ask the first available router (at most every 30 s).", settings.autoForwardShocks) { v -> update { it.copy(autoForwardShocks = v) } }
         }
 
+        FabricLinkCard(container, settings.fabricLinkEnabled) { v -> update { it.copy(fabricLinkEnabled = v) } }
+
         SectionCard("Appearance", icon = Icons.Outlined.Palette) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ThemeChoice.entries.forEach { choice ->
@@ -127,6 +139,51 @@ fun SettingsScreen(container: AppContainer, @Suppress("UNUSED_PARAMETER") action
             "Every board must be paired with this tablet again. Pairings stored on boards stay until they restart or are reset.",
             "Create", { container.pairings.rotateIdentity(); container.session.forgetLocalPairing() }, { confirmRotate = false }, destructive = true,
         )
+    }
+}
+
+@Composable
+private fun FabricLinkCard(container: AppContainer, enabled: Boolean, onEnabled: (Boolean) -> Unit) {
+    val scope = rememberCoroutineScope()
+    val reportStatus by container.fabricReporter.status.collectAsStateWithLifecycle()
+    var link by remember { mutableStateOf(container.fabric.link()) }
+    var pasted by remember { mutableStateOf("") }
+    var message by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+
+    SectionCard("ComputeFabric link", icon = Icons.Outlined.Hub, subtitle = "Optional. Off by default. Only a motion summary is sent, never raw samples.") {
+        ToggleRow("Report to ComputeFabric", "Every 5 s while a board is connected, send summarised motion to the paired node as the home's wearable device.", enabled, onEnabled)
+        val current = link
+        if (current == null) {
+            OutlinedTextField(
+                value = pasted, onValueChange = { pasted = it.take(2000) }, label = { Text("Pairing link (cfpair://…)") },
+                singleLine = true, modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedButton(enabled = !busy && pasted.isNotBlank(), onClick = {
+                busy = true
+                message = null
+                scope.launch {
+                    message = try {
+                        val invite = FabricInvite.fromPasted(pasted)
+                        val paired = withContext(Dispatchers.IO) { FabricPairing(container.fabric, Build.MODEL.orEmpty().ifBlank { "Android" }).pair(invite) }
+                        link = paired
+                        pasted = ""
+                        "Paired with ${paired.nodeName}."
+                    } catch (e: FabricException) {
+                        e.message
+                    } catch (e: Exception) {
+                        "Pairing failed: ${e.message}"
+                    }
+                    busy = false
+                }
+            }) { Text(if (busy) "Pairing…" else "Pair") }
+        } else {
+            KeyValue("Node", current.nodeName)
+            KeyValue("Role", current.role)
+            if (enabled) KeyValue("Reporting", reportStatus)
+            OutlinedButton(onClick = { container.fabric.forgetLink(); link = null; onEnabled(false) }) { Text("Forget this node") }
+        }
+        message?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
 }
 

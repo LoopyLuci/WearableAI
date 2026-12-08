@@ -45,6 +45,8 @@ data class SettingsState(
     val shareRawSamples: Boolean = false,
     val autoForwardShocks: Boolean = false,
     val summaryWindowSeconds: Int = 10,
+    /** Report summarised motion to a paired ComputeFabric node. Off until the owner turns it on. */
+    val fabricLinkEnabled: Boolean = false,
 ) {
     fun routerEnabled(id: RouterId) = when (id) {
         RouterId.ModelMistress -> modelMistressEnabled
@@ -72,6 +74,7 @@ class WearableSettings(private val prefs: SharedPreferences, private val autoPro
             putBoolean("share_raw", next.shareRawSamples)
             putBoolean("auto_forward_shocks", next.autoForwardShocks)
             putInt("summary_window_s", next.summaryWindowSeconds)
+            putBoolean("fabric_link", next.fabricLinkEnabled)
         }
     }
 
@@ -93,6 +96,7 @@ class WearableSettings(private val prefs: SharedPreferences, private val autoPro
             shareRawSamples = prefs.getBoolean("share_raw", false),
             autoForwardShocks = prefs.getBoolean("auto_forward_shocks", false),
             summaryWindowSeconds = prefs.getInt("summary_window_s", 10).coerceIn(2, 60),
+            fabricLinkEnabled = prefs.getBoolean("fabric_link", defaults.fabricLinkEnabled),
         )
     }
 }
