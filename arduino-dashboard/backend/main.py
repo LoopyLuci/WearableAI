@@ -8,11 +8,13 @@ FastAPI + WebSocket server providing:
 """
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException, Form
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from pathlib import Path
 import asyncio
+import hmac
+import secrets
 import json
 import logging
 import os
@@ -76,6 +78,56 @@ def _is_same_origin(origin: str, target_url: str) -> bool:
         return False
 
 
+# ===== Access token =====
+# The dashboard is loopback-only, but any local process or web page could still reach it. A random token,
+# generated on first start and kept in the user's data folder, is required on every /api route and on /ws.
+# The page served at "/" carries it for the dashboard's own script; other origins cannot read that page.
+
+def _data_dir() -> Path:
+    override = os.environ.get("ARP2040_DASHBOARD_DATA")
+    if override:
+        return Path(override)
+    if os.name == "nt":
+        base = Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming")
+    else:
+        base = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share")
+    return base / "arduino-dashboard"
+
+
+def load_or_create_token() -> str:
+    path = _data_dir() / "dashboard-token"
+    try:
+        existing = path.read_text(encoding="utf-8").strip()
+        if len(existing) >= 32:
+            return existing
+    except OSError:
+        pass
+    path.parent.mkdir(parents=True, exist_ok=True)
+    token = secrets.token_urlsafe(32)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(token, encoding="utf-8")
+    try:
+        os.chmod(tmp, 0o600)
+    except OSError:
+        pass
+    os.replace(tmp, path)
+    return token
+
+
+DASHBOARD_TOKEN = load_or_create_token()
+
+
+def _token_ok(candidate: Optional[str]) -> bool:
+    return bool(candidate) and hmac.compare_digest(candidate.encode(), DASHBOARD_TOKEN.encode())
+
+
+def _request_token(request) -> Optional[str]:
+    auth = request.headers.get("authorization", "")
+    if auth.lower().startswith("bearer "):
+        return auth[7:].strip()
+    return request.headers.get("x-dashboard-token")
+
+
 @app.middleware("http")
 async def reject_cross_origin_mutations(request, call_next):
     if request.method not in {"GET", "HEAD", "OPTIONS"}:
@@ -85,6 +137,12 @@ async def reject_cross_origin_mutations(request, call_next):
                 status_code=403,
                 content={"detail": "Cross-origin requests are not allowed."},
             )
+    if request.url.path.startswith("/api/") and not _token_ok(_request_token(request)):
+        return JSONResponse(
+            status_code=401,
+            content={"detail": "A dashboard token is required."},
+            headers={"WWW-Authenticate": "Bearer"},
+        )
     return await call_next(request)
 
 # ===== State Management =====
@@ -142,7 +200,9 @@ async def stream_telemetry(point: TelemetryPoint):
 
 @app.get("/")
 async def root():
-    return FileResponse(Path(__file__).parent.parent / "frontend" / "index.html")
+    page = (Path(__file__).parent.parent / "frontend" / "index.html").read_text(encoding="utf-8")
+    tag = f'<meta name="dashboard-token" content="{DASHBOARD_TOKEN}">'
+    return HTMLResponse(page.replace("<head>", "<head>\n    " + tag, 1), headers={"Cache-Control": "no-store"})
 
 @app.get("/api/health")
 async def health():
@@ -594,6 +654,9 @@ async def websocket_endpoint(websocket: WebSocket):
     origin = websocket.headers.get("origin")
     if origin and not _is_same_origin(origin, str(websocket.url)):
         await websocket.close(code=1008, reason="Cross-origin WebSocket connections are not allowed.")
+        return
+    if not _token_ok(websocket.query_params.get("token")):
+        await websocket.close(code=1008, reason="A dashboard token is required.")
         return
     await websocket.accept()
     state.active_websockets.append(websocket)

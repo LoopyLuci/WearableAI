@@ -854,6 +854,21 @@
     </div>
     
     <script>
+        // Every call to the dashboard's own API carries the access token the server put in this page.
+        (() => {
+            const token = document.querySelector('meta[name="dashboard-token"]')?.content || '';
+            window.__dashboardToken = token;
+            const nativeFetch = window.fetch.bind(window);
+            window.fetch = (input, init = {}) => {
+                const url = typeof input === 'string' ? input : input.url;
+                if (url.startsWith('/api/')) {
+                    const headers = new Headers(init.headers || {});
+                    headers.set('Authorization', `Bearer ${token}`);
+                    init = { ...init, headers };
+                }
+                return nativeFetch(input, init);
+            };
+        })();
         // Arduino Dashboard Application
         const app = {
             ws: null,
@@ -868,7 +883,7 @@
             },
             
             connectWS() {
-                const wsUrl = `${window.location.protocol === 'https:' ? 'wss:' : 'ws:'}//${window.location.host}/ws`;
+                const wsUrl = `${window.location.protocol === 'https:' ? 'wss:' : 'ws:'}//${window.location.host}/ws?token=${encodeURIComponent(window.__dashboardToken || '')}`;
                 this.ws = new WebSocket(wsUrl);
                 
                 this.ws.onopen = () => {

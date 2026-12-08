@@ -70,7 +70,7 @@ def test_dashboard_rejects_untrusted_host_and_cross_origin_actions():
     sys.path.insert(0, str(Path(__file__).parent.parent / "backend"))
     import main
 
-    client = TestClient(main.app, base_url="http://localhost")
+    client = TestClient(main.app, base_url="http://localhost", headers={"Authorization": f"Bearer {main.DASHBOARD_TOKEN}"})
     assert client.get("/api/health", headers={"host": "attacker.example"}).status_code == 400
     for origin in ("http://attacker.example", "http://localhost:3000", "null"):
         response = client.post(
@@ -91,19 +91,58 @@ def test_dashboard_websocket_rejects_cross_origin_and_allows_same_origin():
     import main
 
     client = TestClient(main.app, base_url="http://localhost")
+    token = main.DASHBOARD_TOKEN
     with pytest.raises(WebSocketDisconnect) as error:
         with client.websocket_connect(
-            "/ws",
+            f"/ws?token={token}",
             headers={"origin": "http://attacker.example", "host": "localhost"},
         ):
             pass
     assert error.value.code == 1008
 
     with client.websocket_connect(
-        "/ws",
+        f"/ws?token={token}",
         headers={"origin": "http://localhost", "host": "localhost"},
     ) as websocket:
         assert websocket.receive_json()["type"] == "connection"
+
+def test_dashboard_requires_the_access_token_on_api_and_websocket():
+    from fastapi.testclient import TestClient
+    from starlette.websockets import WebSocketDisconnect
+    sys.path.insert(0, str(Path(__file__).parent.parent / "backend"))
+    import main
+
+    client = TestClient(main.app, base_url="http://localhost")
+    token = main.DASHBOARD_TOKEN
+    assert len(token) >= 32
+    assert client.get("/api/health").status_code == 401
+    assert client.get("/api/health", headers={"Authorization": "Bearer wrong"}).status_code == 401
+    assert client.get("/api/health", headers={"Authorization": f"Bearer {token}"}).status_code == 200
+    assert client.get("/api/health", headers={"X-Dashboard-Token": token}).status_code == 200
+    assert client.post("/api/disconnect").status_code == 401
+    for url in ("/ws", "/ws?token=wrong"):
+        with pytest.raises(WebSocketDisconnect) as error:
+            with client.websocket_connect(url, headers={"host": "localhost"}):
+                pass
+        assert error.value.code == 1008
+    # The page itself is served without a token and carries it for its own script.
+    page = client.get("/")
+    assert page.status_code == 200
+    assert f'name="dashboard-token" content="{token}"' in page.text
+    assert page.headers["cache-control"] == "no-store"
+
+
+def test_token_is_created_once_in_the_data_folder_and_reused(tmp_path, monkeypatch):
+    sys.path.insert(0, str(Path(__file__).parent.parent / "backend"))
+    import main
+
+    monkeypatch.setenv("ARP2040_DASHBOARD_DATA", str(tmp_path / "data"))
+    first = main.load_or_create_token()
+    assert (tmp_path / "data" / "dashboard-token").read_text().strip() == first
+    assert main.load_or_create_token() == first
+    (tmp_path / "data" / "dashboard-token").write_text("short")
+    assert main.load_or_create_token() != "short"
+
 
 # Test TinyML pipeline
 def test_tinyml_import():
