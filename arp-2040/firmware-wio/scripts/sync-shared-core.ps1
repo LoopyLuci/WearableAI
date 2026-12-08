@@ -26,6 +26,6 @@ foreach ($f in $files) {
 (Get-Content (Join-Path $dst 'Calibration.cpp') -Raw) -replace '#include "calibration/Calibration\.h"', '#include "Calibration.h"' | Set-Content (Join-Path $dst 'Calibration.cpp') -NoNewline
 # Wio copies carry their own firmware version string; the Nano originals keep 0.4.0.
 $cp = Join-Path $dst 'CommandProtocol.cpp'
-(Get-Content $cp -Raw) -replace 'ARP_FIRMWARE_VERSION "0\.4\.0"', 'ARP_FIRMWARE_VERSION "0.1.0"' |
+(Get-Content $cp -Raw) -replace 'FIRMWARE_VERSION\[\] = "0\.4\.0"', 'FIRMWARE_VERSION[] = "0.1.0"' |
     Set-Content $cp -NoNewline
 Write-Host "shared core synced from $fw"
