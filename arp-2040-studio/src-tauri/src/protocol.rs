@@ -341,12 +341,22 @@ mod tests {
     #[test]
     fn decodes_calibration_revision_from_capabilities() {
         let mut decoder = JsonlDecoder::default();
-        let line = format!("{}\n", CAPABILITIES.replace("\"init_error\":null", "\"init_error\":null,\"commands\":1,\"cal_rev\":4,\"calibrated\":true"));
+        let line = format!(
+            "{}\n",
+            CAPABILITIES.replace(
+                "\"init_error\":null",
+                "\"init_error\":null,\"commands\":1,\"cal_rev\":4,\"calibrated\":true"
+            )
+        );
         let batch = decoder.push(line.as_bytes());
         assert_eq!(batch.malformed_records, 0);
         assert!(matches!(
             batch.records[0],
-            DeviceRecord::Capabilities { cal_rev: Some(4), calibrated: Some(true), .. }
+            DeviceRecord::Capabilities {
+                cal_rev: Some(4),
+                calibrated: Some(true),
+                ..
+            }
         ));
     }
 

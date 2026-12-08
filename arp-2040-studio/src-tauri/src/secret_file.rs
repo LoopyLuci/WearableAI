@@ -29,9 +29,25 @@ fn dpapi(input: &[u8], protect: bool) -> Result<Vec<u8>, String> {
     // SAFETY: the blobs point at live slices for the whole call; the output buffer is copied and freed with LocalFree.
     let ok = unsafe {
         if protect {
-            CryptProtectData(&source, std::ptr::null(), &entropy, std::ptr::null(), std::ptr::null(), CRYPTPROTECT_UI_FORBIDDEN, &mut out)
+            CryptProtectData(
+                &source,
+                std::ptr::null(),
+                &entropy,
+                std::ptr::null(),
+                std::ptr::null(),
+                CRYPTPROTECT_UI_FORBIDDEN,
+                &mut out,
+            )
         } else {
-            CryptUnprotectData(&source, std::ptr::null_mut(), &entropy, std::ptr::null(), std::ptr::null(), CRYPTPROTECT_UI_FORBIDDEN, &mut out)
+            CryptUnprotectData(
+                &source,
+                std::ptr::null_mut(),
+                &entropy,
+                std::ptr::null(),
+                std::ptr::null(),
+                CRYPTPROTECT_UI_FORBIDDEN,
+                &mut out,
+            )
         }
     };
     if ok == 0 || out.pbData.is_null() {
@@ -62,7 +78,9 @@ pub fn open(blob: &[u8]) -> Result<Vec<u8>, String> {
         #[cfg(windows)]
         Some((&TAG_DPAPI, rest)) => dpapi(rest, false),
         #[cfg(not(windows))]
-        Some((&TAG_DPAPI, _)) => Err("This secret was sealed by Windows and cannot be opened here.".to_owned()),
+        Some((&TAG_DPAPI, _)) => {
+            Err("This secret was sealed by Windows and cannot be opened here.".to_owned())
+        }
         Some((&TAG_PLAIN, rest)) => Ok(rest.to_vec()),
         _ => Err("The stored secret is damaged.".to_owned()),
     }
@@ -93,7 +111,8 @@ pub fn read_secret(path: &Path, legacy_plain: &Path) -> Result<Option<Vec<u8>>, 
     match std::fs::read(legacy_plain) {
         Ok(plain) => {
             write_secret(path, &plain)?;
-            std::fs::remove_file(legacy_plain).map_err(|e| format!("Could not remove the old plaintext file: {e}"))?;
+            std::fs::remove_file(legacy_plain)
+                .map_err(|e| format!("Could not remove the old plaintext file: {e}"))?;
             Ok(Some(plain))
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
@@ -123,10 +142,19 @@ mod tests {
         let (new, old) = (dir.join("a.sealed"), dir.join("a.json"));
         assert_eq!(read_secret(&new, &old).unwrap(), None);
         std::fs::write(&old, b"{\"private_key\":\"aa\"}").unwrap();
-        assert_eq!(read_secret(&new, &old).unwrap().unwrap(), b"{\"private_key\":\"aa\"}");
+        assert_eq!(
+            read_secret(&new, &old).unwrap().unwrap(),
+            b"{\"private_key\":\"aa\"}"
+        );
         assert!(!old.exists() && new.exists());
-        assert!(!std::fs::read(&new).unwrap().windows(11).any(|w| w == b"private_key"));
-        assert_eq!(read_secret(&new, &old).unwrap().unwrap(), b"{\"private_key\":\"aa\"}");
+        assert!(!std::fs::read(&new)
+            .unwrap()
+            .windows(11)
+            .any(|w| w == b"private_key"));
+        assert_eq!(
+            read_secret(&new, &old).unwrap().unwrap(),
+            b"{\"private_key\":\"aa\"}"
+        );
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -12,7 +12,8 @@ use tauri::{AppHandle, Manager};
 
 const PICOTOOL_URL: &str =
     "https://github.com/raspberrypi/pico-sdk-tools/releases/download/v2.3.1-0/picotool-2.3.1-x64-win.zip";
-const PICOTOOL_ZIP_SHA256: &str = "68730be0813f8f35be2cca147cf7f1572662d5dcf0f5ba468e02a6dd9e85db2b";
+const PICOTOOL_ZIP_SHA256: &str =
+    "68730be0813f8f35be2cca147cf7f1572662d5dcf0f5ba468e02a6dd9e85db2b";
 const PLATFORMIO_INSTALLER_URL: &str =
     "https://raw.githubusercontent.com/platformio/platformio-core-installer/master/get-platformio.py";
 
@@ -81,19 +82,29 @@ pub fn locate_picotool(app: &AppHandle) -> Option<(PathBuf, &'static str)> {
 
 /// Environment for running an app-installed PlatformIO (its core lives in Studio's folder).
 pub fn pio_core_dir(app: &AppHandle, source: &str) -> Option<PathBuf> {
-    (source == "app").then(|| tools_dir(app).ok().map(|d| d.join("platformio"))).flatten()
+    (source == "app")
+        .then(|| tools_dir(app).ok().map(|d| d.join("platformio")))
+        .flatten()
 }
 
 pub fn locate_pio(app: &AppHandle) -> Option<(PathBuf, &'static str)> {
     let scripts = if cfg!(windows) { "Scripts" } else { "bin" };
     if let Ok(dir) = tools_dir(app) {
-        let own = dir.join("platformio").join("penv").join(scripts).join(exe("pio"));
+        let own = dir
+            .join("platformio")
+            .join("penv")
+            .join(scripts)
+            .join(exe("pio"));
         if own.is_file() {
             return Some((own, "app"));
         }
     }
     if let Some(home) = home() {
-        let pio = home.join(".platformio").join("penv").join(scripts).join(exe("pio"));
+        let pio = home
+            .join(".platformio")
+            .join("penv")
+            .join(scripts)
+            .join(exe("pio"));
         if pio.is_file() {
             return Some((pio, "platformio"));
         }
@@ -122,7 +133,9 @@ pub fn locate_adb() -> Option<(PathBuf, &'static str)> {
 }
 
 fn locate_python() -> Option<PathBuf> {
-    on_path("python").or_else(|| on_path("python3")).or_else(|| on_path("py"))
+    on_path("python")
+        .or_else(|| on_path("python3"))
+        .or_else(|| on_path("py"))
 }
 
 pub fn tool_overview(app: &AppHandle) -> Vec<ToolInfo> {
@@ -142,7 +155,8 @@ pub fn tool_overview(app: &AppHandle) -> Vec<ToolInfo> {
             path: pio.as_ref().map(|(p, _)| p.display().to_string()),
             source: pio.as_ref().map(|(_, s)| (*s).to_owned()),
             installable: locate_python().is_some(),
-            detail: "Builds firmware from source (optional; Studio bundles a firmware build).".into(),
+            detail: "Builds firmware from source (optional; Studio bundles a firmware build)."
+                .into(),
         },
         ToolInfo {
             name: "ADB".into(),
@@ -159,9 +173,13 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
     digest.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-
 /// Downloads `url` with progress into memory (bounded), checking the SHA-256 when given.
-pub fn download(job: &JobHandle, url: &str, expected_sha256: Option<&str>, max_bytes: usize) -> Result<Vec<u8>, String> {
+pub fn download(
+    job: &JobHandle,
+    url: &str,
+    expected_sha256: Option<&str>,
+    max_bytes: usize,
+) -> Result<Vec<u8>, String> {
     job.log(format!("Downloading {url}"));
     let url = url.to_owned();
     let bytes = tauri::async_runtime::block_on(async move {
@@ -179,7 +197,11 @@ pub fn download(job: &JobHandle, url: &str, expected_sha256: Option<&str>, max_b
         }
         let total = response.content_length();
         let mut data = Vec::new();
-        while let Some(chunk) = response.chunk().await.map_err(|e| format!("Download failed: {e}"))? {
+        while let Some(chunk) = response
+            .chunk()
+            .await
+            .map_err(|e| format!("Download failed: {e}"))?
+        {
             data.extend_from_slice(&chunk);
             if data.len() > max_bytes {
                 return Err("The download is larger than expected; stopped.".to_owned());
@@ -221,20 +243,33 @@ pub fn install_picotool(app: &AppHandle, job: &JobHandle) -> Result<PathBuf, Str
         if pio.is_file() {
             std::fs::copy(&pio, &target)
                 .map_err(|e| format!("Could not copy picotool into Studio's tools folder: {e}"))?;
-            job.log(format!("Copied picotool from {} to {}", pio.display(), target.display()));
+            job.log(format!(
+                "Copied picotool from {} to {}",
+                pio.display(),
+                target.display()
+            ));
             return Ok(target);
         }
     }
     if !cfg!(windows) {
         return Err("Automatic picotool download is only set up for Windows; install picotool and put it on PATH.".into());
     }
-    let zip_bytes = download(job, PICOTOOL_URL, Some(PICOTOOL_ZIP_SHA256), 32 * 1024 * 1024)?;
+    let zip_bytes = download(
+        job,
+        PICOTOOL_URL,
+        Some(PICOTOOL_ZIP_SHA256),
+        32 * 1024 * 1024,
+    )?;
     let mut archive = zip::ZipArchive::new(std::io::Cursor::new(zip_bytes))
         .map_err(|e| format!("The picotool archive is invalid: {e}"))?;
     for index in 0..archive.len() {
         let mut entry = archive.by_index(index).map_err(|e| e.to_string())?;
-        let Some(name) = entry.enclosed_name() else { continue };
-        let Some(file_name) = name.file_name().map(|n| n.to_owned()) else { continue };
+        let Some(name) = entry.enclosed_name() else {
+            continue;
+        };
+        let Some(file_name) = name.file_name().map(|n| n.to_owned()) else {
+            continue;
+        };
         if entry.is_dir() {
             continue;
         }
@@ -290,18 +325,32 @@ pub fn tools_overview(app: AppHandle) -> Vec<ToolInfo> {
 #[tauri::command]
 pub fn tools_install(app: AppHandle, name: String) -> Result<u64, String> {
     match name.as_str() {
-        "picotool" => crate::jobs::start(&app, "tools", "Install picotool", &["Install picotool"], false, |app, job| {
-            job.step("Install picotool");
-            let path = install_picotool(app, job)?;
-            job.step_done("Install picotool", true, path.display().to_string());
-            Ok(serde_json::json!({"path": path.display().to_string()}))
-        }),
-        "PlatformIO" => crate::jobs::start(&app, "tools", "Install PlatformIO", &["Install PlatformIO"], false, |app, job| {
-            job.step("Install PlatformIO");
-            let path = install_platformio(app, job)?;
-            job.step_done("Install PlatformIO", true, path.display().to_string());
-            Ok(serde_json::json!({"path": path.display().to_string()}))
-        }),
+        "picotool" => crate::jobs::start(
+            &app,
+            "tools",
+            "Install picotool",
+            &["Install picotool"],
+            false,
+            |app, job| {
+                job.step("Install picotool");
+                let path = install_picotool(app, job)?;
+                job.step_done("Install picotool", true, path.display().to_string());
+                Ok(serde_json::json!({"path": path.display().to_string()}))
+            },
+        ),
+        "PlatformIO" => crate::jobs::start(
+            &app,
+            "tools",
+            "Install PlatformIO",
+            &["Install PlatformIO"],
+            false,
+            |app, job| {
+                job.step("Install PlatformIO");
+                let path = install_platformio(app, job)?;
+                job.step_done("Install PlatformIO", true, path.display().to_string());
+                Ok(serde_json::json!({"path": path.display().to_string()}))
+            },
+        ),
         _ => Err("Studio cannot install that tool automatically.".to_owned()),
     }
 }

@@ -48,11 +48,25 @@ pub struct JobRequest {
 
 #[derive(Debug, Clone, PartialEq)]
 enum PendingAction {
-    Submit { spec: Value },
-    Cancel { id: String },
-    PairingInvite { ttl_s: u64 },
-    PairingAccept { invite: String, name: String },
-    PublishFirmware { data_base64: String, sha256: String, size: u64, version: String },
+    Submit {
+        spec: Value,
+    },
+    Cancel {
+        id: String,
+    },
+    PairingInvite {
+        ttl_s: u64,
+    },
+    PairingAccept {
+        invite: String,
+        name: String,
+    },
+    PublishFirmware {
+        data_base64: String,
+        sha256: String,
+        size: u64,
+        version: String,
+    },
 }
 
 struct Pending {
@@ -363,16 +377,26 @@ async fn execute(
             })
         }
         PendingAction::PairingInvite { ttl_s } => {
-            let result =
-                call_mutating(client, endpoint, token, "pairing.invite", &json!({"ttl_s": ttl_s}))
-                    .await?;
+            let result = call_mutating(
+                client,
+                endpoint,
+                token,
+                "pairing.invite",
+                &json!({"ttl_s": ttl_s}),
+            )
+            .await?;
             Ok(ActionResult {
                 action: "invited".into(),
                 job_id: String::new(),
                 detail: Some(result),
             })
         }
-        PendingAction::PublishFirmware { data_base64, sha256, size, version } => {
+        PendingAction::PublishFirmware {
+            data_base64,
+            sha256,
+            size,
+            version,
+        } => {
             let result = call_mutating(
                 client,
                 endpoint,
@@ -387,14 +411,21 @@ async fn execute(
                     "ComputeFabric stored {stored:?} bytes for a {size}-byte firmware image; the artifact is not trusted."
                 ));
             }
-            let hash = result.get("hash").and_then(Value::as_str).unwrap_or_default();
+            let hash = result
+                .get("hash")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
             if hash.is_empty() {
-                return Err("ComputeFabric stored the firmware but returned no artifact hash.".to_owned());
+                return Err(
+                    "ComputeFabric stored the firmware but returned no artifact hash.".to_owned(),
+                );
             }
             Ok(ActionResult {
                 action: "published".into(),
                 job_id: String::new(),
-                detail: Some(json!({"artifact_hash": hash, "sha256": sha256, "size": size, "version": version})),
+                detail: Some(
+                    json!({"artifact_hash": hash, "sha256": sha256, "size": size, "version": version}),
+                ),
             })
         }
         PendingAction::PairingAccept { invite, name } => {
@@ -432,7 +463,11 @@ pub fn prepare_pairing_invite(
         "Create a ComputeFabric pairing invite on {endpoint}, valid for {} minute(s). Anyone holding the invite can join this fabric until it expires.",
         ttl_s.div_ceil(60)
     );
-    let id = store.insert(endpoint.clone(), PendingAction::PairingInvite { ttl_s }, now)?;
+    let id = store.insert(
+        endpoint.clone(),
+        PendingAction::PairingInvite { ttl_s },
+        now,
+    )?;
     Ok(prepared(id, endpoint, summary, json!({"ttl_s": ttl_s})))
 }
 
@@ -446,18 +481,24 @@ pub fn prepare_pairing_accept(
     let endpoint = normalize_endpoint(base_url)?;
     let invite = invite.trim();
     let name = name.trim();
-    if invite.is_empty() || invite.len() > MAX_INVITE_CHARS || invite.chars().any(char::is_control) {
+    if invite.is_empty() || invite.len() > MAX_INVITE_CHARS || invite.chars().any(char::is_control)
+    {
         return Err("Paste a ComputeFabric invite.".to_owned());
     }
     if name.is_empty() || !is_safe_name(name) {
-        return Err(format!("Give this node a name of at most {MAX_NAME_CHARS} characters."));
+        return Err(format!(
+            "Give this node a name of at most {MAX_NAME_CHARS} characters."
+        ));
     }
     let summary = format!(
         "Join the fabric from the pasted invite as \"{name}\" using the node at {endpoint}. This node will then trust and accept work from that fabric."
     );
     let id = store.insert(
         endpoint.clone(),
-        PendingAction::PairingAccept { invite: invite.to_owned(), name: name.to_owned() },
+        PendingAction::PairingAccept {
+            invite: invite.to_owned(),
+            name: name.to_owned(),
+        },
         now,
     )?;
     Ok(prepared(id, endpoint, summary, json!({"name": name})))
@@ -480,7 +521,9 @@ pub fn prepare_publish_firmware(
         return Err("The firmware image does not match its manifest (sha256 or size); it will not be published.".to_owned());
     }
     if image.is_empty() || image.len() > MAX_FIRMWARE_ARTIFACT {
-        return Err(format!("A firmware artifact must be 1 to {MAX_FIRMWARE_ARTIFACT} bytes."));
+        return Err(format!(
+            "A firmware artifact must be 1 to {MAX_FIRMWARE_ARTIFACT} bytes."
+        ));
     }
     let summary = format!(
         "Store firmware {} ({} bytes, sha256 {}) as an artifact on ComputeFabric at {endpoint}. Nodes of the fabric can fetch it; nothing is flashed.",
@@ -517,12 +560,24 @@ pub fn compute_fabric_prepare_publish_firmware(
 /// Entity ids of the `wearable` platform devices in a `devices.list` result.
 pub fn wearable_entity_ids(devices: &Value) -> Vec<String> {
     let mut ids = Vec::new();
-    for device in devices.get("wearable").and_then(Value::as_array).into_iter().flatten() {
+    for device in devices
+        .get("wearable")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
         if let Some(id) = device.get("entity_id").and_then(Value::as_str) {
             ids.push(id.to_owned());
         }
-        for entity in device.get("entities").and_then(Value::as_array).into_iter().flatten() {
-            let id = entity.as_str().or_else(|| entity.get("entity_id").and_then(Value::as_str));
+        for entity in device
+            .get("entities")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            let id = entity
+                .as_str()
+                .or_else(|| entity.get("entity_id").and_then(Value::as_str));
             if let Some(id) = id {
                 ids.push(id.to_owned());
             }
@@ -543,7 +598,14 @@ pub async fn fetch_wearables(
     endpoint: &str,
     token: Option<&str>,
 ) -> Result<Value, String> {
-    let all = call_mutating(client, endpoint, token, "devices.list", &json!({"fabric": true})).await?;
+    let all = call_mutating(
+        client,
+        endpoint,
+        token,
+        "devices.list",
+        &json!({"fabric": true}),
+    )
+    .await?;
     let devices: Vec<Value> = all
         .get("wearable")
         .and_then(Value::as_array)
@@ -553,7 +615,14 @@ pub async fn fetch_wearables(
     let states = if ids.is_empty() {
         json!([])
     } else {
-        call_mutating(client, endpoint, token, "home.states", &json!({"entity_id": ids})).await?
+        call_mutating(
+            client,
+            endpoint,
+            token,
+            "home.states",
+            &json!({"entity_id": ids}),
+        )
+        .await?
     };
     Ok(json!({"endpoint": endpoint, "devices": devices, "states": states}))
 }
@@ -881,10 +950,30 @@ mod tests {
         let invite = prepare_pairing_invite(&store, "http://127.0.0.1:7878", 600, now).unwrap();
         assert!(invite.summary.contains("10 minute"));
         assert!(prepare_pairing_accept(&store, "http://127.0.0.1:7878", "", "node", now).is_err());
-        assert!(prepare_pairing_accept(&store, "http://127.0.0.1:7878", "cf-invite", "bad\u{7}", now).is_err());
-        let accept = prepare_pairing_accept(&store, "http://127.0.0.1:7878", " cf-invite ", "studio", now).unwrap();
+        assert!(prepare_pairing_accept(
+            &store,
+            "http://127.0.0.1:7878",
+            "cf-invite",
+            "bad\u{7}",
+            now
+        )
+        .is_err());
+        let accept = prepare_pairing_accept(
+            &store,
+            "http://127.0.0.1:7878",
+            " cf-invite ",
+            "studio",
+            now,
+        )
+        .unwrap();
         let (_, action) = store.take(&accept.confirmation_id, now).unwrap();
-        assert_eq!(action, PendingAction::PairingAccept { invite: "cf-invite".into(), name: "studio".into() });
+        assert_eq!(
+            action,
+            PendingAction::PairingAccept {
+                invite: "cf-invite".into(),
+                name: "studio".into()
+            }
+        );
     }
 
     fn manifest_for(image: &[u8]) -> crate::firmware::BundledManifest {
@@ -903,21 +992,46 @@ mod tests {
         let now = Instant::now();
         let image = vec![7_u8; 300];
         let mut manifest = manifest_for(&image);
-        let prepared = prepare_publish_firmware(&store, "http://127.0.0.1:7878", &image, &manifest, now).unwrap();
+        let prepared =
+            prepare_publish_firmware(&store, "http://127.0.0.1:7878", &image, &manifest, now)
+                .unwrap();
         assert!(prepared.summary.contains("nothing is flashed"));
         assert_eq!(prepared.request["sha256"], manifest.sha256);
         let (_, action) = store.take(&prepared.confirmation_id, now).unwrap();
-        assert!(matches!(action, PendingAction::PublishFirmware { size: 300, .. }));
+        assert!(matches!(
+            action,
+            PendingAction::PublishFirmware { size: 300, .. }
+        ));
         // The bundled image really matches its manifest, so the shipped path works.
         let (bundled, bundled_manifest) = crate::firmware::bundled_image();
-        assert!(prepare_publish_firmware(&store, "http://127.0.0.1:7878", bundled, &bundled_manifest, now).is_ok());
+        assert!(prepare_publish_firmware(
+            &store,
+            "http://127.0.0.1:7878",
+            bundled,
+            &bundled_manifest,
+            now
+        )
+        .is_ok());
         // A tampered image, a wrong size and a remote endpoint are refused before anything is stored.
         manifest.sha256 = "0".repeat(64);
-        assert!(prepare_publish_firmware(&store, "http://127.0.0.1:7878", &image, &manifest, now).is_err());
+        assert!(
+            prepare_publish_firmware(&store, "http://127.0.0.1:7878", &image, &manifest, now)
+                .is_err()
+        );
         let mut manifest = manifest_for(&image);
         manifest.size += 1;
-        assert!(prepare_publish_firmware(&store, "http://127.0.0.1:7878", &image, &manifest, now).is_err());
-        assert!(prepare_publish_firmware(&store, "http://example.com:7878", &image, &manifest_for(&image), now).is_err());
+        assert!(
+            prepare_publish_firmware(&store, "http://127.0.0.1:7878", &image, &manifest, now)
+                .is_err()
+        );
+        assert!(prepare_publish_firmware(
+            &store,
+            "http://example.com:7878",
+            &image,
+            &manifest_for(&image),
+            now
+        )
+        .is_err());
     }
 
     #[test]
@@ -926,10 +1040,14 @@ mod tests {
         let manifest = manifest_for(&image);
         let store = ComputeFabricConfirmations::default();
         let now = Instant::now();
-        let prepared = prepare_publish_firmware(&store, "http://127.0.0.1:1", &image, &manifest, now).unwrap();
+        let prepared =
+            prepare_publish_firmware(&store, "http://127.0.0.1:1", &image, &manifest, now).unwrap();
         let (_, action) = store.take(&prepared.confirmation_id, now).unwrap();
 
-        let (port, server) = serve_once("200 OK", r#"{"ok":true,"result":{"hash":"b3hash","size":5}}"#);
+        let (port, server) = serve_once(
+            "200 OK",
+            r#"{"ok":true,"result":{"hash":"b3hash","size":5}}"#,
+        );
         let result = tauri::async_runtime::block_on(execute(
             &compute_fabric_client().unwrap(),
             &format!("http://127.0.0.1:{port}"),
@@ -944,7 +1062,10 @@ mod tests {
         assert_eq!(result.action, "published");
         assert_eq!(result.detail.unwrap()["artifact_hash"], "b3hash");
 
-        let (port, server) = serve_once("200 OK", r#"{"ok":true,"result":{"hash":"b3hash","size":4}}"#);
+        let (port, server) = serve_once(
+            "200 OK",
+            r#"{"ok":true,"result":{"hash":"b3hash","size":4}}"#,
+        );
         let error = tauri::async_runtime::block_on(execute(
             &compute_fabric_client().unwrap(),
             &format!("http://127.0.0.1:{port}"),
@@ -994,7 +1115,10 @@ mod tests {
                         let length = text[..end]
                             .to_ascii_lowercase()
                             .lines()
-                            .find_map(|l| l.strip_prefix("content-length: ").map(|v| v.trim().parse::<usize>().unwrap()))
+                            .find_map(|l| {
+                                l.strip_prefix("content-length: ")
+                                    .map(|v| v.trim().parse::<usize>().unwrap())
+                            })
                             .unwrap_or(0);
                         if request.len() >= end + 4 + length {
                             break;
@@ -1021,8 +1145,12 @@ mod tests {
         ))
         .unwrap();
         let seen = server.join().unwrap();
-        assert!(seen[0].to_ascii_lowercase().contains("post /api/v1/devices.list"));
-        assert!(seen[1].to_ascii_lowercase().contains("post /api/v1/home.states"));
+        assert!(seen[0]
+            .to_ascii_lowercase()
+            .contains("post /api/v1/devices.list"));
+        assert!(seen[1]
+            .to_ascii_lowercase()
+            .contains("post /api/v1/home.states"));
         assert!(seen[1].contains(r#"{"entity_id":["sensor.arp_accel_x"]}"#));
         assert_eq!(out["devices"][0]["id"], "w1");
         assert_eq!(out["states"][0]["state"], "0.98");

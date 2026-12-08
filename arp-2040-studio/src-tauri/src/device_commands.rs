@@ -188,7 +188,10 @@ fn load_or_create_identity(dir: &Path) -> Result<StaticSecret, String> {
 }
 
 fn load_store(dir: &Path) -> Result<PairingStore, String> {
-    match crate::secret_file::read_secret(&dir.join(PAIRINGS_FILE), &dir.join(LEGACY_PAIRINGS_FILE))? {
+    match crate::secret_file::read_secret(
+        &dir.join(PAIRINGS_FILE),
+        &dir.join(LEGACY_PAIRINGS_FILE),
+    )? {
         Some(bytes) => serde_json::from_slice(&bytes)
             .map_err(|error| format!("Studio device pairing file is invalid: {error}")),
         None => Ok(PairingStore::default()),
@@ -551,13 +554,20 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("arp2040-migrate-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let hex = "07".repeat(32);
-        std::fs::write(dir.join(LEGACY_IDENTITY_FILE), format!(r#"{{"private_key":"{hex}"}}"#)).unwrap();
+        std::fs::write(
+            dir.join(LEGACY_IDENTITY_FILE),
+            format!(r#"{{"private_key":"{hex}"}}"#),
+        )
+        .unwrap();
         let secret = load_or_create_identity(&dir).unwrap();
         assert_eq!(secret.to_bytes(), [7_u8; 32]);
         assert!(!dir.join(LEGACY_IDENTITY_FILE).exists());
         let sealed = std::fs::read(dir.join(IDENTITY_FILE)).unwrap();
         assert!(!String::from_utf8_lossy(&sealed).contains(&hex));
-        assert_eq!(load_or_create_identity(&dir).unwrap().to_bytes(), [7_u8; 32]);
+        assert_eq!(
+            load_or_create_identity(&dir).unwrap().to_bytes(),
+            [7_u8; 32]
+        );
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

@@ -132,8 +132,11 @@ impl Calibration {
 
     /// Compact `cal_set` arguments with the board's precision. Fits one 512-byte command line.
     pub fn to_args_json(&self, persist: bool) -> String {
-        let triple = |v: &[f64; 3], d: usize| format!("[{},{},{}]", fx(v[0], d), fx(v[1], d), fx(v[2], d));
-        let mount = Mount::parse(&self.mount).map(|m| m.to_string()).unwrap_or_else(|_| self.mount.clone());
+        let triple =
+            |v: &[f64; 3], d: usize| format!("[{},{},{}]", fx(v[0], d), fx(v[1], d), fx(v[2], d));
+        let mount = Mount::parse(&self.mount)
+            .map(|m| m.to_string())
+            .unwrap_or_else(|_| self.mount.clone());
         format!(
             r#"{{"ab":{},"as":{},"gb":{},"mount":"{}","lpf_hz":{},"rate_hz":{},"roll0":{},"pitch0":{},"stride_m":{},"height_cm":{},"speed_scale":{},"persist":{}}}"#,
             triple(&self.accel_bias, 5),
@@ -204,7 +207,10 @@ impl Mount {
         if sorted != [1, 2, 3] {
             return false;
         }
-        let inversions = (0..3).flat_map(|i| (i + 1..3).map(move |j| (i, j))).filter(|&(i, j)| axes[i] > axes[j]).count();
+        let inversions = (0..3)
+            .flat_map(|i| (i + 1..3).map(move |j| (i, j)))
+            .filter(|&(i, j)| axes[i] > axes[j])
+            .count();
         let parity = if inversions % 2 == 0 { 1 } else { -1 };
         let signs: i32 = self.0.iter().map(|v| if *v < 0 { -1 } else { 1 }).product();
         parity * signs == 1
@@ -237,7 +243,11 @@ impl Mount {
         }
         let x = forward.vector();
         let z = up.vector();
-        let y = [z[1] * x[2] - z[2] * x[1], z[2] * x[0] - z[0] * x[2], z[0] * x[1] - z[1] * x[0]];
+        let y = [
+            z[1] * x[2] - z[2] * x[1],
+            z[2] * x[0] - z[0] * x[2],
+            z[0] * x[1] - z[1] * x[0],
+        ];
         let to_axis = |v: [f64; 3]| -> i8 {
             let index = v.iter().position(|c| c.abs() > 0.5).unwrap_or(0);
             (index as i8 + 1) * if v[index] < 0.0 { -1 } else { 1 }
@@ -278,7 +288,14 @@ pub enum Face {
 
 impl Face {
     #[cfg_attr(not(test), allow(dead_code))]
-    pub const ALL: [Face; 6] = [Face::PosZ, Face::NegZ, Face::PosX, Face::NegX, Face::PosY, Face::NegY];
+    pub const ALL: [Face; 6] = [
+        Face::PosZ,
+        Face::NegZ,
+        Face::PosX,
+        Face::NegX,
+        Face::PosY,
+        Face::NegY,
+    ];
     pub fn axis(self) -> usize {
         match self {
             Face::PosX | Face::NegX => 0,
@@ -305,7 +322,10 @@ impl Face {
             .enumerate()
             .max_by(|a, b| a.1.abs().total_cmp(&b.1.abs()))
             .map(|(i, v)| (i, *v))?;
-        let others_small = accel.iter().enumerate().all(|(i, v)| i == axis || v.abs() < 0.35);
+        let others_small = accel
+            .iter()
+            .enumerate()
+            .all(|(i, v)| i == axis || v.abs() < 0.35);
         if value.abs() < 0.8 || value.abs() > 1.25 || !others_small {
             return None;
         }
@@ -362,7 +382,12 @@ pub fn solve_six_position(captures: &[FaceCapture]) -> Result<SixPositionResult,
             .rev()
             .find(|c| c.face == face)
             .map(|c| c.accel)
-            .ok_or_else(|| format!("Position {} has not been captured yet.", serde_json::to_value(face).unwrap().as_str().unwrap_or("?")))
+            .ok_or_else(|| {
+                format!(
+                    "Position {} has not been captured yet.",
+                    serde_json::to_value(face).unwrap().as_str().unwrap_or("?")
+                )
+            })
     };
     let mut bias = [0.0; 3];
     let mut scale = [1.0; 3];
@@ -383,20 +408,35 @@ pub fn solve_six_position(captures: &[FaceCapture]) -> Result<SixPositionResult,
         scale[axis] = 2.0 / span;
     }
     let corrected = |raw: [f64; 3]| [0, 1, 2].map(|i| (raw[i] - bias[i]) * scale[i]);
-    let max_before = captures.iter().map(|c| (norm(c.accel) - 1.0).abs()).fold(0.0, f64::max);
-    let max_after = captures.iter().map(|c| (norm(corrected(c.accel)) - 1.0).abs()).fold(0.0, f64::max);
-    let result = SixPositionResult { accel_bias: bias, accel_scale: scale, max_error_before_g: max_before, max_error_after_g: max_after };
+    let max_before = captures
+        .iter()
+        .map(|c| (norm(c.accel) - 1.0).abs())
+        .fold(0.0, f64::max);
+    let max_after = captures
+        .iter()
+        .map(|c| (norm(corrected(c.accel)) - 1.0).abs())
+        .fold(0.0, f64::max);
+    let result = SixPositionResult {
+        accel_bias: bias,
+        accel_scale: scale,
+        max_error_before_g: max_before,
+        max_error_after_g: max_after,
+    };
     let mut check = Calibration::default();
     check.accel_bias = bias;
     check.accel_scale = scale;
-    check.validate().map_err(|e| format!("The result is outside the sensor's plausible range: {e}"))?;
+    check
+        .validate()
+        .map_err(|e| format!("The result is outside the sensor's plausible range: {e}"))?;
     Ok(result)
 }
 
 /// Roll and pitch (degrees) from a still body-frame accelerometer reading, minus the zero.
 pub fn tilt_angles(accel: [f64; 3], roll0: f64, pitch0: f64) -> (f64, f64) {
     let roll = accel[1].atan2(accel[2]).to_degrees();
-    let pitch = (-accel[0]).atan2((accel[1] * accel[1] + accel[2] * accel[2]).sqrt()).to_degrees();
+    let pitch = (-accel[0])
+        .atan2((accel[1] * accel[1] + accel[2] * accel[2]).sqrt())
+        .to_degrees();
     let mut r = roll - roll0;
     while r > 180.0 {
         r -= 360.0;
@@ -495,7 +535,10 @@ fn mean_std(values: impl Iterator<Item = [f64; 3]> + Clone, n: usize) -> ([f64; 
             mean[i] += v[i] / n as f64;
         }
     }
-    let var = values.map(|v| (0..3).map(|i| (v[i] - mean[i]).powi(2)).sum::<f64>()).sum::<f64>() / n as f64;
+    let var = values
+        .map(|v| (0..3).map(|i| (v[i] - mean[i]).powi(2)).sum::<f64>())
+        .sum::<f64>()
+        / n as f64;
     (mean, var.sqrt())
 }
 
@@ -512,17 +555,29 @@ pub fn analyze(request: &LiveRequest) -> Result<LiveAnalysis, String> {
     let still = n >= 5 && accel_std < STILL_ACCEL_STD_G && gyro_std < STILL_GYRO_STD_DPS;
     let raw_accel_mean = accel_to_raw(cal, accel_mean)?;
     let raw_gyro_mean = gyro_to_raw(cal, gyro_mean)?;
-    let face_up = if still { Face::from_gravity(raw_accel_mean) } else { None };
+    let face_up = if still {
+        Face::from_gravity(raw_accel_mean)
+    } else {
+        None
+    };
     let latest = *request.samples.last().unwrap();
     let recent = &request.samples[n.saturating_sub(5)..];
     let (smooth, _) = mean_std(recent.iter().map(|s| [s[0], s[1], s[2]]), recent.len());
     let (roll, pitch) = tilt_angles(smooth, cal.roll0, cal.pitch0);
     let magnitude = norm([latest[0], latest[1], latest[2]]);
     let accel_vec: Vec<[f64; 3]> = accel.collect();
-    let rate = if request.rate_hz > 0.0 { request.rate_hz } else { cal.rate_hz as f64 };
+    let rate = if request.rate_hz > 0.0 {
+        request.rate_hz
+    } else {
+        cal.rate_hz as f64
+    };
     let steps = count_steps(&accel_vec, rate, STEP_THRESHOLD_G);
     let duration = n as f64 / rate;
-    let cadence = if duration > 0.0 { steps as f64 / duration * 60.0 } else { 0.0 };
+    let cadence = if duration > 0.0 {
+        steps as f64 / duration * 60.0
+    } else {
+        0.0
+    };
     let stride = cal.effective_stride();
     let speed = stride.map(|(s, _)| steps as f64 * s / duration.max(1e-6) * cal.speed_scale);
     Ok(LiveAnalysis {
@@ -550,7 +605,12 @@ pub fn analyze(request: &LiveRequest) -> Result<LiveAnalysis, String> {
 }
 
 /// Stride from a calibration walk: a known distance, or a known time at a known speed.
-pub fn stride_from_walk(steps: usize, distance_m: Option<f64>, duration_s: f64, speed_mps: Option<f64>) -> Result<f64, String> {
+pub fn stride_from_walk(
+    steps: usize,
+    distance_m: Option<f64>,
+    duration_s: f64,
+    speed_mps: Option<f64>,
+) -> Result<f64, String> {
     if steps < 10 {
         return Err("Walk at least 10 steps so the stride is meaningful.".into());
     }
@@ -589,7 +649,10 @@ impl CalibrationProfile {
             format: PROFILE_FORMAT.into(),
             version: PROFILE_VERSION,
             name: name.trim().to_owned(),
-            saved_unix: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0),
+            saved_unix: std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0),
             source: "ARP-2040 Studio".into(),
             notes: notes.to_owned(),
             calibration,
@@ -597,7 +660,8 @@ impl CalibrationProfile {
     }
 
     pub fn parse(text: &str) -> Result<Self, String> {
-        let profile: CalibrationProfile = serde_json::from_str(text).map_err(|e| format!("Not a calibration profile: {e}"))?;
+        let profile: CalibrationProfile =
+            serde_json::from_str(text).map_err(|e| format!("Not a calibration profile: {e}"))?;
         if profile.format != PROFILE_FORMAT || profile.version != PROFILE_VERSION {
             return Err("This file is not an ARP-2040 calibration profile (version 1).".into());
         }
@@ -610,7 +674,17 @@ impl CalibrationProfile {
 }
 
 pub fn safe_file_name(name: &str) -> Result<String, String> {
-    let cleaned: String = name.trim().chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == ' ' { c } else { '_' }).collect();
+    let cleaned: String = name
+        .trim()
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == ' ' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
     let cleaned = cleaned.trim().to_owned();
     if cleaned.is_empty() || cleaned.len() > 64 {
         return Err("Profile names need 1-64 letters, digits, spaces, - or _.".into());
@@ -619,8 +693,14 @@ pub fn safe_file_name(name: &str) -> Result<String, String> {
 }
 
 fn profiles_dir(app: &AppHandle) -> Result<PathBuf, String> {
-    let dir = app.path().app_data_dir().map_err(|e| format!("Could not locate the Studio data folder: {e}"))?.join("calibration").join("profiles");
-    std::fs::create_dir_all(&dir).map_err(|e| format!("Could not create {}: {e}", dir.display()))?;
+    let dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| format!("Could not locate the Studio data folder: {e}"))?
+        .join("calibration")
+        .join("profiles");
+    std::fs::create_dir_all(&dir)
+        .map_err(|e| format!("Could not create {}: {e}", dir.display()))?;
     Ok(dir)
 }
 
@@ -658,7 +738,15 @@ pub fn calibration_send(
 ) -> Result<u32, String> {
     calibration.validate()?;
     let args = calibration.to_args_json(persist);
-    send_authenticated(&app, &serial, &commands, &device_pub, &nonce, "cal_set", Some(&args))
+    send_authenticated(
+        &app,
+        &serial,
+        &commands,
+        &device_pub,
+        &nonce,
+        "cal_set",
+        Some(&args),
+    )
 }
 
 #[tauri::command]
@@ -669,7 +757,15 @@ pub fn calibration_reset(
     device_pub: String,
     nonce: String,
 ) -> Result<u32, String> {
-    send_authenticated(&app, &serial, &commands, &device_pub, &nonce, "cal_reset", None)
+    send_authenticated(
+        &app,
+        &serial,
+        &commands,
+        &device_pub,
+        &nonce,
+        "cal_reset",
+        None,
+    )
 }
 
 #[tauri::command]
@@ -688,7 +784,12 @@ pub fn calibration_mount(up: String, forward: String) -> Result<String, String> 
 }
 
 #[tauri::command]
-pub fn calibration_stride(steps: usize, distance_m: Option<f64>, duration_s: f64, speed_mps: Option<f64>) -> Result<f64, String> {
+pub fn calibration_stride(
+    steps: usize,
+    distance_m: Option<f64>,
+    duration_s: f64,
+    speed_mps: Option<f64>,
+) -> Result<f64, String> {
     stride_from_walk(steps, distance_m, duration_s, speed_mps)
 }
 
@@ -698,7 +799,12 @@ pub fn calibration_profiles(app: AppHandle) -> Result<Vec<CalibrationProfile>, S
 }
 
 #[tauri::command]
-pub fn calibration_profile_save(app: AppHandle, name: String, calibration: Calibration, notes: Option<String>) -> Result<CalibrationProfile, String> {
+pub fn calibration_profile_save(
+    app: AppHandle,
+    name: String,
+    calibration: Calibration,
+    notes: Option<String>,
+) -> Result<CalibrationProfile, String> {
     calibration.validate()?;
     let file = safe_file_name(&name)?;
     let profile = CalibrationProfile::new(&name, calibration, notes.as_deref().unwrap_or(""));
@@ -713,9 +819,16 @@ pub fn calibration_profile_delete(app: AppHandle, name: String) -> Result<(), St
 }
 
 #[tauri::command]
-pub fn calibration_profile_export(app: AppHandle, name: String, path: String) -> Result<String, String> {
+pub fn calibration_profile_export(
+    app: AppHandle,
+    name: String,
+    path: String,
+) -> Result<String, String> {
     let source = profiles_dir(&app)?.join(format!("{}.json", safe_file_name(&name)?));
-    let profile = CalibrationProfile::parse(&std::fs::read_to_string(&source).map_err(|e| format!("Could not read the profile: {e}"))?)?;
+    let profile = CalibrationProfile::parse(
+        &std::fs::read_to_string(&source)
+            .map_err(|e| format!("Could not read the profile: {e}"))?,
+    )?;
     let mut target = PathBuf::from(path);
     if target.extension().is_none() {
         target.set_extension("json");
@@ -725,7 +838,10 @@ pub fn calibration_profile_export(app: AppHandle, name: String, path: String) ->
 }
 
 #[tauri::command]
-pub fn calibration_profile_import(app: AppHandle, path: String) -> Result<CalibrationProfile, String> {
+pub fn calibration_profile_import(
+    app: AppHandle,
+    path: String,
+) -> Result<CalibrationProfile, String> {
     let text = std::fs::read_to_string(&path).map_err(|e| format!("Could not read {path}: {e}"))?;
     let profile = CalibrationProfile::parse(&text)?;
     let file = safe_file_name(&profile.name)?;
@@ -735,12 +851,27 @@ pub fn calibration_profile_import(app: AppHandle, path: String) -> Result<Calibr
 
 /// Keeps Studio's copy of the board's current calibration (`calibration/board-<id>.json`).
 #[tauri::command]
-pub fn calibration_remember(app: AppHandle, device: String, calibration: Calibration) -> Result<(), String> {
+pub fn calibration_remember(
+    app: AppHandle,
+    device: String,
+    calibration: Calibration,
+) -> Result<(), String> {
     calibration.validate()?;
-    let dir = profiles_dir(&app)?.parent().map(Path::to_path_buf).ok_or("No calibration folder")?;
+    let dir = profiles_dir(&app)?
+        .parent()
+        .map(Path::to_path_buf)
+        .ok_or("No calibration folder")?;
     // The board's identity key changes at every boot, so one rolling copy is kept rather than one file per key.
-    let id: String = device.chars().filter(|c| c.is_ascii_alphanumeric()).take(16).collect();
-    let note = if id.is_empty() { "Last calibration read from the board".to_string() } else { format!("Last calibration read from the board (identity {id}…)") };
+    let id: String = device
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .take(16)
+        .collect();
+    let note = if id.is_empty() {
+        "Last calibration read from the board".to_string()
+    } else {
+        format!("Last calibration read from the board (identity {id}…)")
+    };
     let profile = CalibrationProfile::new("Last board calibration", calibration, &note);
     write_profile(&dir.join("board-last.json"), &profile)
 }
@@ -783,7 +914,12 @@ mod tests {
             }
         }
         // Flat on a table, USB toward the front: identity.
-        assert_eq!(Mount::from_up_forward(Face::PosZ, Face::PosX).unwrap().to_string(), "+x+y+z");
+        assert_eq!(
+            Mount::from_up_forward(Face::PosZ, Face::PosX)
+                .unwrap()
+                .to_string(),
+            "+x+y+z"
+        );
     }
 
     /// Simulated sensor with a known offset and scale error.
@@ -795,7 +931,13 @@ mod tests {
     fn six_position_recovers_offset_and_scale() {
         let bias = [0.031, -0.018, 0.052];
         let gain = [1.012, 0.987, 1.024];
-        let captures: Vec<FaceCapture> = Face::ALL.iter().map(|&face| FaceCapture { face, accel: raw_reading(face.vector(), bias, gain) }).collect();
+        let captures: Vec<FaceCapture> = Face::ALL
+            .iter()
+            .map(|&face| FaceCapture {
+                face,
+                accel: raw_reading(face.vector(), bias, gain),
+            })
+            .collect();
         let result = solve_six_position(&captures).unwrap();
         for i in 0..3 {
             assert!(close(result.accel_bias[i], bias[i], 1e-9));
@@ -807,12 +949,28 @@ mod tests {
 
     #[test]
     fn six_position_rejects_missing_or_bad_captures() {
-        let mut captures: Vec<FaceCapture> = Face::ALL.iter().map(|&face| FaceCapture { face, accel: face.vector() }).collect();
+        let mut captures: Vec<FaceCapture> = Face::ALL
+            .iter()
+            .map(|&face| FaceCapture {
+                face,
+                accel: face.vector(),
+            })
+            .collect();
         captures.pop();
-        assert!(solve_six_position(&captures).unwrap_err().contains("not been captured"));
-        let mut wrong: Vec<FaceCapture> = Face::ALL.iter().map(|&face| FaceCapture { face, accel: face.vector() }).collect();
+        assert!(solve_six_position(&captures)
+            .unwrap_err()
+            .contains("not been captured"));
+        let mut wrong: Vec<FaceCapture> = Face::ALL
+            .iter()
+            .map(|&face| FaceCapture {
+                face,
+                accel: face.vector(),
+            })
+            .collect();
         wrong[1].accel = [0.0, 0.0, 0.9]; // "-z" captured while still face up
-        assert!(solve_six_position(&wrong).unwrap_err().contains("inconsistent"));
+        assert!(solve_six_position(&wrong)
+            .unwrap_err()
+            .contains("inconsistent"));
     }
 
     #[test]
@@ -830,7 +988,9 @@ mod tests {
             assert!(close(back[i], raw[i], 1e-12));
         }
         let g_raw = [10.0, -5.0, 2.0];
-        let g_body = Mount::parse(&cal.mount).unwrap().apply([0, 1, 2].map(|i| g_raw[i] - cal.gyro_bias[i]));
+        let g_body = Mount::parse(&cal.mount)
+            .unwrap()
+            .apply([0, 1, 2].map(|i| g_raw[i] - cal.gyro_bias[i]));
         assert_eq!(gyro_to_raw(&cal, g_body).unwrap(), g_raw);
     }
 
@@ -862,7 +1022,11 @@ mod tests {
         (0..n)
             .map(|i| {
                 let t = i as f64 / rate;
-                [0.02, 0.0, 1.0 + 0.3 * (2.0 * std::f64::consts::PI * steps_per_s * t).sin()]
+                [
+                    0.02,
+                    0.0,
+                    1.0 + 0.3 * (2.0 * std::f64::consts::PI * steps_per_s * t).sin(),
+                ]
             })
             .collect()
     }
@@ -881,8 +1045,16 @@ mod tests {
     #[test]
     fn stride_and_speed() {
         assert!(close(stride_from_height(180), 0.7452, 1e-9));
-        assert!(close(stride_from_walk(40, Some(30.0), 25.0, None).unwrap(), 0.75, 1e-12));
-        assert!(close(stride_from_walk(50, None, 30.0, Some(1.25)).unwrap(), 0.75, 1e-12));
+        assert!(close(
+            stride_from_walk(40, Some(30.0), 25.0, None).unwrap(),
+            0.75,
+            1e-12
+        ));
+        assert!(close(
+            stride_from_walk(50, None, 30.0, Some(1.25)).unwrap(),
+            0.75,
+            1e-12
+        ));
         assert!(stride_from_walk(5, Some(3.0), 3.0, None).is_err());
         assert!(stride_from_walk(40, Some(300.0), 25.0, None).is_err());
         let mut cal = Calibration::default();
@@ -891,8 +1063,16 @@ mod tests {
         assert_eq!(cal.effective_stride().unwrap().1, "estimated from height");
         cal.stride_m = 0.8;
         assert_eq!(cal.effective_stride().unwrap(), (0.8, "calibrated"));
-        let samples: Vec<[f64; 6]> = walking(20.0, 20.0, 2.0).into_iter().map(|a| [a[0], a[1], a[2], 0.0, 0.0, 0.0]).collect();
-        let live = analyze(&LiveRequest { samples, rate_hz: 20.0, calibration: cal }).unwrap();
+        let samples: Vec<[f64; 6]> = walking(20.0, 20.0, 2.0)
+            .into_iter()
+            .map(|a| [a[0], a[1], a[2], 0.0, 0.0, 0.0])
+            .collect();
+        let live = analyze(&LiveRequest {
+            samples,
+            rate_hz: 20.0,
+            calibration: cal,
+        })
+        .unwrap();
         assert!(!live.still);
         assert!((38..=41).contains(&live.steps));
         let speed = live.speed_mps.unwrap();
@@ -904,8 +1084,24 @@ mod tests {
         let mut cal = Calibration::default();
         cal.mount = "-y+x+z".into();
         // Board lying on its +X face up: raw (1,0,0); body = mount(board) = (0, 1, 0).
-        let samples: Vec<[f64; 6]> = (0..40).map(|i| [0.0, 1.0 + 0.001 * ((i % 3) as f64 - 1.0), 0.0, 0.1, -0.1, 0.05]).collect();
-        let live = analyze(&LiveRequest { samples, rate_hz: 20.0, calibration: cal }).unwrap();
+        let samples: Vec<[f64; 6]> = (0..40)
+            .map(|i| {
+                [
+                    0.0,
+                    1.0 + 0.001 * ((i % 3) as f64 - 1.0),
+                    0.0,
+                    0.1,
+                    -0.1,
+                    0.05,
+                ]
+            })
+            .collect();
+        let live = analyze(&LiveRequest {
+            samples,
+            rate_hz: 20.0,
+            calibration: cal,
+        })
+        .unwrap();
         assert!(live.still);
         assert_eq!(live.face_up, Some(Face::PosX));
         assert!(close(live.raw_accel_mean[0], 1.0, 1e-3));
@@ -917,15 +1113,36 @@ mod tests {
         assert!(cal.validate().is_ok());
         cal.accel_scale[0] = 1.3;
         assert!(cal.validate().is_err());
-        let mut cal = Calibration { accel_bias: [0.012345, -0.000001, 0.03], gyro_bias: [0.12345, -0.456, 0.789], mount: "-Y+x+z".into(), lpf_hz: 5.0, rate_hz: 10, roll0: -12.5, pitch0: 3.25, stride_m: 0.762, height_cm: 180, speed_scale: 1.05, ..Calibration::default() };
+        let mut cal = Calibration {
+            accel_bias: [0.012345, -0.000001, 0.03],
+            gyro_bias: [0.12345, -0.456, 0.789],
+            mount: "-Y+x+z".into(),
+            lpf_hz: 5.0,
+            rate_hz: 10,
+            roll0: -12.5,
+            pitch0: 3.25,
+            stride_m: 0.762,
+            height_cm: 180,
+            speed_scale: 1.05,
+            ..Calibration::default()
+        };
         let args = cal.to_args_json(true);
         assert_eq!(
             args,
             r#"{"ab":[0.01235,0.00000,0.03000],"as":[1.00000,1.00000,1.00000],"gb":[0.1235,-0.4560,0.7890],"mount":"-y+x+z","lpf_hz":5.00,"rate_hz":10,"roll0":-12.50,"pitch0":3.25,"stride_m":0.762,"height_cm":180,"speed_scale":1.050,"persist":true}"#
         );
         // Whole signed command line stays inside the board's 512-byte limit.
-        let line = crate::device_commands::build_command(2_147_483_647, "cal_set", Some(&args), Some((&[7; 32], &[9; 32], &[1; 16])));
-        assert!(line.len() <= crate::device_commands::MAX_COMMAND_LINE, "{}", line.len());
+        let line = crate::device_commands::build_command(
+            2_147_483_647,
+            "cal_set",
+            Some(&args),
+            Some((&[7; 32], &[9; 32], &[1; 16])),
+        );
+        assert!(
+            line.len() <= crate::device_commands::MAX_COMMAND_LINE,
+            "{}",
+            line.len()
+        );
         // The board's cal_get reply parses straight into the struct.
         let reply = r#"{"rev":3,"ab":[0.01,0,0],"as":[1,1,1],"gb":[0,0,0],"mount":"+x+y+z","lpf_hz":0.00,"rate_hz":20,"roll0":0.00,"pitch0":0.00,"stride_m":0.000,"height_cm":0,"speed_scale":1.000,"default":false,"persisted":true}"#;
         let parsed: Calibration = serde_json::from_str(reply).unwrap();
@@ -936,10 +1153,20 @@ mod tests {
 
     #[test]
     fn profiles_round_trip_and_reject_foreign_files() {
-        let profile = CalibrationProfile::new("Wrist, left", Calibration { height_cm: 175, ..Calibration::default() }, "");
+        let profile = CalibrationProfile::new(
+            "Wrist, left",
+            Calibration {
+                height_cm: 175,
+                ..Calibration::default()
+            },
+            "",
+        );
         let text = serde_json::to_string(&profile).unwrap();
         assert_eq!(CalibrationProfile::parse(&text).unwrap(), profile);
-        assert!(CalibrationProfile::parse(r#"{"format":"other","version":1,"name":"x","calibration":{}}"#).is_err());
+        assert!(CalibrationProfile::parse(
+            r#"{"format":"other","version":1,"name":"x","calibration":{}}"#
+        )
+        .is_err());
         let bad = text.replace("\"height_cm\":175", "\"height_cm\":20");
         assert!(CalibrationProfile::parse(&bad).is_err());
         assert_eq!(safe_file_name(" Wrist, left ").unwrap(), "Wrist_ left");

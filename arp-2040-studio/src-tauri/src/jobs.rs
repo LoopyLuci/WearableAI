@@ -306,8 +306,11 @@ where
     }
     let app = app.clone();
     std::thread::spawn(move || {
-        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(&app, &handle)))
-            .unwrap_or_else(|_| Err("The job stopped unexpectedly (internal error).".to_owned()));
+        let outcome =
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(&app, &handle)))
+                .unwrap_or_else(|_| {
+                    Err("The job stopped unexpectedly (internal error).".to_owned())
+                });
         handle.finish(outcome);
         if let Some(dir) = logs_dir(&app) {
             let snap = handle.snapshot();
@@ -371,7 +374,9 @@ pub fn job_list(jobs: State<'_, Jobs>) -> Vec<JobSummary> {
 
 #[tauri::command]
 pub fn job_cancel(jobs: State<'_, Jobs>, id: u64) -> Result<(), String> {
-    let job = jobs.get(id).ok_or_else(|| format!("Job {id} is unknown."))?;
+    let job = jobs
+        .get(id)
+        .ok_or_else(|| format!("Job {id} is unknown."))?;
     if !job.snapshot().cancellable {
         return Err("This step cannot be interrupted safely (the board's flash is being written). It finishes in a few seconds.".to_owned());
     }
@@ -382,11 +387,15 @@ pub fn job_cancel(jobs: State<'_, Jobs>, id: u64) -> Result<(), String> {
 
 #[tauri::command]
 pub fn job_answer(jobs: State<'_, Jobs>, id: u64, confirm: bool) -> Result<(), String> {
-    let job = jobs.get(id).ok_or_else(|| format!("Job {id} is unknown."))?;
+    let job = jobs
+        .get(id)
+        .ok_or_else(|| format!("Job {id} is unknown."))?;
     if job.snapshot().prompt.is_none() {
         return Err("This job is not waiting for an answer.".to_owned());
     }
-    *job.answer.lock().map_err(|_| "Job state is unavailable.".to_owned())? = Some(confirm);
+    *job.answer
+        .lock()
+        .map_err(|_| "Job state is unavailable.".to_owned())? = Some(confirm);
     Ok(())
 }
 

@@ -104,7 +104,9 @@ impl SerialConnection {
             .lock()
             .map_err(|_| "Serial connection state is unavailable.".to_owned())?;
         if let Some(current) = lease.as_ref() {
-            return Err(format!("The board's port is already in use by Studio: {current}."));
+            return Err(format!(
+                "The board's port is already in use by Studio: {current}."
+            ));
         }
         *lease = Some(reason.to_owned());
         drop(lease);
@@ -350,7 +352,10 @@ mod tests {
     fn lease_blocks_reads_and_a_second_lease() {
         let connection = SerialConnection::default();
         let lease = connection.lease("flashing firmware").unwrap();
-        assert_eq!(connection.lease_reason().as_deref(), Some("flashing firmware"));
+        assert_eq!(
+            connection.lease_reason().as_deref(),
+            Some("flashing firmware")
+        );
         assert!(connection.lease("validation").is_err());
         assert!(lease.previous_port().is_none());
         drop(lease);

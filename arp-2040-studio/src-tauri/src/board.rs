@@ -18,15 +18,18 @@ pub const BAUD: u32 = 921_600;
 
 /// The board's runtime (application) serial port, if one is attached.
 pub fn find_runtime_port() -> Option<String> {
-    serialport::available_ports().ok()?.into_iter().find_map(|port| match port.port_type {
-        SerialPortType::UsbPort(usb)
-            if (usb.vid == ARDUINO_VID && usb.pid == NANO_RP2040_PID)
-                || (usb.vid == SEEED_VID && usb.pid == WIO_TERMINAL_PID) =>
-        {
-            Some(port.port_name)
-        }
-        _ => None,
-    })
+    serialport::available_ports()
+        .ok()?
+        .into_iter()
+        .find_map(|port| match port.port_type {
+            SerialPortType::UsbPort(usb)
+                if (usb.vid == ARDUINO_VID && usb.pid == NANO_RP2040_PID)
+                    || (usb.vid == SEEED_VID && usb.pid == WIO_TERMINAL_PID) =>
+            {
+                Some(port.port_name)
+            }
+            _ => None,
+        })
 }
 
 pub fn wait_for_runtime_port(timeout: Duration, job: Option<&JobHandle>) -> Option<String> {
@@ -50,7 +53,9 @@ pub fn touch_1200(port_name: &str) -> Result<(), String> {
         .dtr_on_open(true)
         .timeout(Duration::from_millis(100))
         .open()
-        .map_err(|error| format!("Could not open {port_name} for the bootloader request: {error}"))?;
+        .map_err(|error| {
+            format!("Could not open {port_name} for the bootloader request: {error}")
+        })?;
     std::thread::sleep(Duration::from_millis(100));
     let _ = port.write_data_terminal_ready(false);
     std::thread::sleep(Duration::from_millis(300));
@@ -156,7 +161,11 @@ pub fn run_streaming_env(
             if job.is_cancelled() {
                 return Err("Cancelled.".to_owned());
             }
-            return Err(format!("{} did not finish in {} s.", program.display(), timeout.as_secs()));
+            return Err(format!(
+                "{} did not finish in {} s.",
+                program.display(),
+                timeout.as_secs()
+            ));
         }
         std::thread::sleep(Duration::from_millis(40));
     };
@@ -177,8 +186,13 @@ pub fn run_streaming_env(
     } else {
         Err(format!(
             "{} failed ({status}): {}",
-            program.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(),
-            last_meaningful_line(&err).or_else(|| last_meaningful_line(&all)).unwrap_or_default()
+            program
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_default(),
+            last_meaningful_line(&err)
+                .or_else(|| last_meaningful_line(&all))
+                .unwrap_or_default()
         ))
     }
 }
@@ -206,7 +220,10 @@ pub fn parse_percent(line: &str) -> Option<f32> {
         .into_iter()
         .rev()
         .collect();
-    digits.parse::<f32>().ok().filter(|v| (0.0..=100.0).contains(v))
+    digits
+        .parse::<f32>()
+        .ok()
+        .filter(|v| (0.0..=100.0).contains(v))
 }
 
 /// A line-based session on the board's command channel, used by jobs (never by the webview).
@@ -344,8 +361,14 @@ mod tests {
 
     #[test]
     fn parses_picotool_progress() {
-        assert_eq!(parse_percent("Loading into Flash: [=====       ]  45%"), Some(45.0));
-        assert_eq!(parse_percent("Verifying Flash:    [==============================]  100%"), Some(100.0));
+        assert_eq!(
+            parse_percent("Loading into Flash: [=====       ]  45%"),
+            Some(45.0)
+        );
+        assert_eq!(
+            parse_percent("Verifying Flash:    [==============================]  100%"),
+            Some(100.0)
+        );
         assert_eq!(parse_percent("50% done"), None);
         assert_eq!(parse_percent("  OK"), None);
     }
@@ -353,6 +376,9 @@ mod tests {
     #[test]
     fn last_line_skips_progress() {
         let text = "Loading [====] 100%\r\nERROR: The device was not found\n";
-        assert_eq!(last_meaningful_line(text).as_deref(), Some("ERROR: The device was not found"));
+        assert_eq!(
+            last_meaningful_line(text).as_deref(),
+            Some("ERROR: The device was not found")
+        );
     }
 }

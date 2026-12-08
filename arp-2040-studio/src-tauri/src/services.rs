@@ -40,7 +40,8 @@ pub const SERVICES: &[ServiceDef] = &[
         name: "TransferDaemon",
         task: Some("TransferDaemon_Daemon"),
         ports: &[(50051, "gRPC"), (50060, "control hub")],
-        description: "Peer-to-peer file transfer. Studio's TransferDaemon panel uses its control hub.",
+        description:
+            "Peer-to-peer file transfer. Studio's TransferDaemon panel uses its control hub.",
     },
     ServiceDef {
         id: "modelmistress",
@@ -96,7 +97,9 @@ pub fn port_open(port: u16) -> bool {
 
 pub(crate) fn powershell() -> PathBuf {
     if cfg!(windows) {
-        let system = std::env::var_os("SystemRoot").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
+        let system = std::env::var_os("SystemRoot")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
         let path = system.join(r"System32\WindowsPowerShell\v1.0\powershell.exe");
         if path.exists() {
             return path;
@@ -110,7 +113,14 @@ pub(crate) fn powershell() -> PathBuf {
 /// Runs a short PowerShell script and returns trimmed stdout, or stderr as the error.
 pub fn run_powershell(script: &str, timeout: Duration) -> Result<String, String> {
     let mut child = quiet_command(&powershell())
-        .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script])
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-Command",
+            script,
+        ])
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
@@ -161,7 +171,13 @@ fn task_info(task: &str) -> TaskInfo {
 
 pub fn parse_task_info(text: &str) -> TaskInfo {
     let value: Value = serde_json::from_str(text).unwrap_or(Value::Null);
-    let s = |k: &str| value.get(k).and_then(Value::as_str).map(str::to_owned).filter(|v| !v.is_empty());
+    let s = |k: &str| {
+        value
+            .get(k)
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+            .filter(|v| !v.is_empty())
+    };
     TaskInfo {
         found: value.get("found").and_then(Value::as_bool).unwrap_or(false),
         state: s("state"),
@@ -190,7 +206,9 @@ fn transferdaemon_notes(status: &mut ServiceStatus) {
     if let Some(local) = &local {
         let control = local.join("transferdaemon").join("control.json");
         if control.exists() {
-            status.notes.push(format!("Control file found: {}", control.display()));
+            status
+                .notes
+                .push(format!("Control file found: {}", control.display()));
         } else {
             status.notes.push("No control file (%LOCALAPPDATA%\\transferdaemon\\control.json); the TransferDaemon panel cannot connect.".into());
         }
@@ -209,7 +227,11 @@ pub fn status_of(def: &ServiceDef, elevated: bool) -> ServiceStatus {
     let ports: Vec<PortProbe> = def
         .ports
         .iter()
-        .map(|(port, label)| PortProbe { port: *port, label: (*label).into(), open: port_open(*port) })
+        .map(|(port, label)| PortProbe {
+            port: *port,
+            label: (*label).into(),
+            open: port_open(*port),
+        })
         .collect();
     let task_running = task.as_ref().and_then(|t| t.state.as_deref()) == Some("Running");
     let any_port = ports.iter().any(|p| p.open);
@@ -223,7 +245,8 @@ pub fn status_of(def: &ServiceDef, elevated: bool) -> ServiceStatus {
         _ => "stopped",
     }
     .to_owned();
-    let needs_elevation = task.as_ref().and_then(|t| t.run_level.as_deref()) == Some("Highest") && !elevated;
+    let needs_elevation =
+        task.as_ref().and_then(|t| t.run_level.as_deref()) == Some("Highest") && !elevated;
     let executable_exists = task.as_ref().and_then(|t| t.execute.as_deref()).map(|exe| {
         let exe = exe.trim_matches('"');
         let expanded = expand_env(exe);
@@ -247,13 +270,17 @@ pub fn status_of(def: &ServiceDef, elevated: bool) -> ServiceStatus {
         status.notes.push("This task runs with highest privileges. Studio starts and stops it through Task Scheduler without elevation when Windows allows that, and asks for administrator approval only if Windows refuses.".into());
     }
     if status.executable_exists == Some(false) {
-        status.notes.push("The task's program was not found at the configured path.".into());
+        status
+            .notes
+            .push("The task's program was not found at the configured path.".into());
     }
     if def.id == "transferdaemon" {
         transferdaemon_notes(&mut status);
     }
     if def.task.is_none() && !status.ports.iter().any(|p| p.open) {
-        status.notes.push("Not running. Start it from its own app; Studio only checks it.".into());
+        status
+            .notes
+            .push("Not running. Start it from its own app; Studio only checks it.".into());
     }
     status
 }
@@ -281,13 +308,21 @@ fn expand_env(value: &str) -> String {
 pub async fn services_status() -> Result<Vec<ServiceStatus>, String> {
     tauri::async_runtime::spawn_blocking(|| {
         let elevated = studio_elevated();
-        SERVICES.iter().map(|def| status_of(def, elevated)).collect()
+        SERVICES
+            .iter()
+            .map(|def| status_of(def, elevated))
+            .collect()
     })
     .await
     .map_err(|e| e.to_string())
 }
 
-fn wait_for_state(job: &JobHandle, def: &ServiceDef, running: bool, timeout: Duration) -> ServiceStatus {
+fn wait_for_state(
+    job: &JobHandle,
+    def: &ServiceDef,
+    running: bool,
+    timeout: Duration,
+) -> ServiceStatus {
     let deadline = Instant::now() + timeout;
     loop {
         let status = status_of(def, false);
@@ -297,7 +332,8 @@ fn wait_for_state(job: &JobHandle, def: &ServiceDef, running: bool, timeout: Dur
         } else {
             status.ports.iter().all(|p| !p.open)
         };
-        if (task_running == running && ports_ok) || Instant::now() >= deadline || job.is_cancelled() {
+        if (task_running == running && ports_ok) || Instant::now() >= deadline || job.is_cancelled()
+        {
             return status;
         }
         std::thread::sleep(Duration::from_millis(700));
@@ -305,7 +341,11 @@ fn wait_for_state(job: &JobHandle, def: &ServiceDef, running: bool, timeout: Dur
 }
 
 fn control_task(job: &JobHandle, task: &str, start: bool, elevate: bool) -> Result<(), String> {
-    let verb = if start { "Start-ScheduledTask" } else { "Stop-ScheduledTask" };
+    let verb = if start {
+        "Start-ScheduledTask"
+    } else {
+        "Stop-ScheduledTask"
+    };
     let inner = format!("{verb} -TaskName {}", ps_quote(task));
     if elevate {
         job.log("Asking Windows for administrator approval…");
@@ -315,23 +355,42 @@ fn control_task(job: &JobHandle, task: &str, start: bool, elevate: bool) -> Resu
         );
         return run_powershell(&script, Duration::from_secs(120))
             .map(|_| ())
-            .map_err(|e| if e.contains("canceled") || e.contains("cancelled") { "Administrator approval was declined.".into() } else { e });
+            .map_err(|e| {
+                if e.contains("canceled") || e.contains("cancelled") {
+                    "Administrator approval was declined.".into()
+                } else {
+                    e
+                }
+            });
     }
     run_powershell(&inner, Duration::from_secs(30)).map(|_| ())
 }
 
 #[tauri::command]
 pub fn services_control(app: AppHandle, id: String, action: String) -> Result<u64, String> {
-    let def = SERVICES.iter().find(|d| d.id == id).ok_or("Unknown service.")?;
+    let def = SERVICES
+        .iter()
+        .find(|d| d.id == id)
+        .ok_or("Unknown service.")?;
     let start = match action.as_str() {
         "start" => true,
         "stop" => false,
         "restart" => true,
         _ => return Err("Action must be start, stop or restart.".into()),
     };
-    let task = def.task.ok_or("Studio can only check this service; start it from its own app.")?;
+    let task = def
+        .task
+        .ok_or("Studio can only check this service; start it from its own app.")?;
     let restart = action == "restart";
-    let title = format!("{} {}", match action.as_str() { "start" => "Start", "stop" => "Stop", _ => "Restart" }, def.name);
+    let title = format!(
+        "{} {}",
+        match action.as_str() {
+            "start" => "Start",
+            "stop" => "Stop",
+            _ => "Restart",
+        },
+        def.name
+    );
     let mut steps = Vec::new();
     if restart || !start {
         steps.push("Stop");
@@ -343,7 +402,11 @@ pub fn services_control(app: AppHandle, id: String, action: String) -> Result<u6
         // Task Scheduler lets the task's owner start and stop even a highest-privilege task from a
         // normal token, so try that first and ask for administrator approval only when refused.
         let elevate = false;
-        let phases: Vec<bool> = if restart { vec![false, true] } else { vec![start] };
+        let phases: Vec<bool> = if restart {
+            vec![false, true]
+        } else {
+            vec![start]
+        };
         let mut last = None;
         for run in phases {
             let name = if run { "Start" } else { "Stop" };
@@ -351,7 +414,9 @@ pub fn services_control(app: AppHandle, id: String, action: String) -> Result<u6
             let mut result = control_task(job, task, run, elevate);
             if let Err(error) = &result {
                 if !elevate && access_denied(error) {
-                    job.log("Windows refused without administrator rights; retrying with approval.");
+                    job.log(
+                        "Windows refused without administrator rights; retrying with approval.",
+                    );
                     result = control_task(job, task, run, true);
                 }
             }
@@ -360,10 +425,19 @@ pub fn services_control(app: AppHandle, id: String, action: String) -> Result<u6
                 return Err(error);
             }
             let status = wait_for_state(job, def, run, Duration::from_secs(20));
-            let ok = if run { status.overall == "running" || status.overall == "partial" } else { status.overall == "stopped" };
+            let ok = if run {
+                status.overall == "running" || status.overall == "partial"
+            } else {
+                status.overall == "stopped"
+            };
             job.step_done(name, ok, format!("now {}", status.overall));
             if !ok {
-                return Err(format!("{} did not {} in time (now {}).", def.name, if run { "start" } else { "stop" }, status.overall));
+                return Err(format!(
+                    "{} did not {} in time (now {}).",
+                    def.name,
+                    if run { "start" } else { "stop" },
+                    status.overall
+                ));
             }
             last = Some(status);
         }
@@ -373,7 +447,10 @@ pub fn services_control(app: AppHandle, id: String, action: String) -> Result<u6
 
 fn access_denied(error: &str) -> bool {
     let lower = error.to_ascii_lowercase();
-    lower.contains("access is denied") || lower.contains("access denied") || lower.contains("0x80070005") || lower.contains("unauthorizedaccess")
+    lower.contains("access is denied")
+        || lower.contains("access denied")
+        || lower.contains("0x80070005")
+        || lower.contains("unauthorizedaccess")
 }
 
 #[cfg(test)]
@@ -389,7 +466,9 @@ mod tests {
 
     #[test]
     fn parses_task_json() {
-        let info = parse_task_info(r#"{"found":true,"state":"Running","execute":"X:\\cfd.exe","arguments":"serve","runLevel":"Limited","lastResult":267009,"lastRun":"2026-12-04T09:00:00"}"#);
+        let info = parse_task_info(
+            r#"{"found":true,"state":"Running","execute":"X:\\cfd.exe","arguments":"serve","runLevel":"Limited","lastResult":267009,"lastRun":"2026-12-04T09:00:00"}"#,
+        );
         assert!(info.found);
         assert_eq!(info.state.as_deref(), Some("Running"));
         assert_eq!(info.last_result, Some(267009));
@@ -401,7 +480,10 @@ mod tests {
     fn quoting_and_env_expansion() {
         assert_eq!(ps_quote("it's"), "'it''s'");
         std::env::set_var("WAI_TEST_DIR", "C:\\x");
-        assert_eq!(expand_env("%WAI_TEST_DIR%\\bin\\a.exe"), "C:\\x\\bin\\a.exe");
+        assert_eq!(
+            expand_env("%WAI_TEST_DIR%\\bin\\a.exe"),
+            "C:\\x\\bin\\a.exe"
+        );
         assert_eq!(expand_env("100%"), "100%");
     }
 }

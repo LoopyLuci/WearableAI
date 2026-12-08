@@ -5,7 +5,7 @@
 //! deleted or overwritten. Changing the task requests administrator approval.
 
 use crate::jobs::{self, JobHandle};
-use crate::services::{port_open, ps_quote, run_powershell, powershell};
+use crate::services::{port_open, powershell, ps_quote, run_powershell};
 use crate::tools;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -80,12 +80,19 @@ pub fn paths_equal(a: &Path, b: &Path) -> bool {
 
 pub fn recommended_path() -> Option<PathBuf> {
     let local = std::env::var_os("LOCALAPPDATA")?;
-    let path = PathBuf::from(local).join("transferdaemon").join("bin").join("transferd.exe");
+    let path = PathBuf::from(local)
+        .join("transferdaemon")
+        .join("bin")
+        .join("transferd.exe");
     path.is_file().then_some(path)
 }
 
 fn file_modified_ms(meta: &std::fs::Metadata) -> Option<u64> {
-    meta.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok().map(|d| d.as_millis() as u64)
+    meta.modified()
+        .ok()?
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()
+        .map(|d| d.as_millis() as u64)
 }
 
 pub fn inspect_binary(path: &Path, label: &str) -> BinaryInfo {
@@ -126,7 +133,12 @@ fn validate_forward(path: &Path) -> Result<BinaryInfo, String> {
     if text.starts_with("\\\\") {
         return Err("Network paths are not allowed; choose a local executable.".into());
     }
-    if path.extension().and_then(|e| e.to_str()).map(|e| e.eq_ignore_ascii_case("exe")) != Some(true) {
+    if path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.eq_ignore_ascii_case("exe"))
+        != Some(true)
+    {
         return Err("The file must be a .exe.".into());
     }
     if !path.is_file() {
@@ -150,7 +162,8 @@ fn history_path(app: &AppHandle) -> Result<PathBuf, String> {
         .app_data_dir()
         .map_err(|e| format!("Could not locate the Studio data folder: {e}"))?
         .join("services");
-    std::fs::create_dir_all(&dir).map_err(|e| format!("Could not create {}: {e}", dir.display()))?;
+    std::fs::create_dir_all(&dir)
+        .map_err(|e| format!("Could not create {}: {e}", dir.display()))?;
     Ok(dir.join("transferdaemon-task.json"))
 }
 
@@ -161,7 +174,8 @@ fn backup_dir(app: &AppHandle) -> Result<PathBuf, String> {
         .map_err(|e| format!("Could not locate the Studio data folder: {e}"))?
         .join("services")
         .join("task-backups");
-    std::fs::create_dir_all(&dir).map_err(|e| format!("Could not create {}: {e}", dir.display()))?;
+    std::fs::create_dir_all(&dir)
+        .map_err(|e| format!("Could not create {}: {e}", dir.display()))?;
     Ok(dir)
 }
 
@@ -190,8 +204,16 @@ fn current_execute() -> Option<(String, Option<String>)> {
     if value.get("found").and_then(Value::as_bool) != Some(true) {
         return None;
     }
-    let execute = value.get("execute").and_then(Value::as_str).filter(|s| !s.is_empty())?.to_owned();
-    let wd = value.get("workingDirectory").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned);
+    let execute = value
+        .get("execute")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())?
+        .to_owned();
+    let wd = value
+        .get("workingDirectory")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
     Some((execute, wd))
 }
 
@@ -208,11 +230,17 @@ fn export_task_xml(dest: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn run_elevated(job: &JobHandle, script: &str, result_path: &Path, timeout: Duration) -> Result<Value, String> {
+fn run_elevated(
+    job: &JobHandle,
+    script: &str,
+    result_path: &Path,
+    timeout: Duration,
+) -> Result<Value, String> {
     let script_path = std::env::temp_dir().join(format!("arp2040-td-task-{}.ps1", jobs::now_ms()));
     let mut bytes = vec![0xEF, 0xBB, 0xBF];
     bytes.extend_from_slice(script.as_bytes());
-    std::fs::write(&script_path, &bytes).map_err(|e| format!("Could not write the approval script: {e}"))?;
+    std::fs::write(&script_path, &bytes)
+        .map_err(|e| format!("Could not write the approval script: {e}"))?;
     let _ = std::fs::remove_file(result_path);
     job.log("Waiting for administrator approval in the Windows prompt (up to 5 minutes). Approve it to change the scheduled task.");
     let launcher = format!(
@@ -232,7 +260,12 @@ fn run_elevated(job: &JobHandle, script: &str, result_path: &Path, timeout: Dura
             }
         }
         let lower = error.to_ascii_lowercase();
-        if lower.contains("canceled") || lower.contains("cancelled") || lower.contains("declined") || lower.contains("was cancelled by the user") || lower.contains("1223") {
+        if lower.contains("canceled")
+            || lower.contains("cancelled")
+            || lower.contains("declined")
+            || lower.contains("was cancelled by the user")
+            || lower.contains("1223")
+        {
             return Err("Administrator approval was declined.".into());
         }
         if lower.contains("did not answer in time") {
@@ -241,7 +274,10 @@ fn run_elevated(job: &JobHandle, script: &str, result_path: &Path, timeout: Dura
         return Err(error.clone());
     }
     // Start-Process -Wait can return before the elevated script flushes its result file.
-    let deadline = Instant::now() + timeout.saturating_sub(started.elapsed()).max(Duration::from_secs(20));
+    let deadline = Instant::now()
+        + timeout
+            .saturating_sub(started.elapsed())
+            .max(Duration::from_secs(20));
     let mut last_err = "The elevated script produced no result.".to_owned();
     while Instant::now() < deadline {
         if let Ok(text) = std::fs::read_to_string(result_path) {
@@ -250,7 +286,11 @@ fn run_elevated(job: &JobHandle, script: &str, result_path: &Path, timeout: Dura
                 if value.get("ok").and_then(Value::as_bool) == Some(true) {
                     return Ok(value);
                 }
-                return Err(value.get("error").and_then(Value::as_str).unwrap_or("The task was not updated.").to_owned());
+                return Err(value
+                    .get("error")
+                    .and_then(Value::as_str)
+                    .unwrap_or("The task was not updated.")
+                    .to_owned());
             }
             last_err = "The elevated script wrote a result that was not valid JSON.".into();
         }
@@ -322,7 +362,14 @@ fn revert_script(backup_xml: &str, result: &Path) -> String {
 /// The elevated script sometimes finishes the task change before its result file is
 /// visible, or Start-Process -Wait returns early. If the task already runs `target`
 /// and the expected ports are open, the switch (or revert) succeeded.
-pub fn switch_succeeded(result: Option<&Value>, current_exe: Option<&Path>, target: &Path, grpc: bool, hub: bool, want_hub: bool) -> bool {
+pub fn switch_succeeded(
+    result: Option<&Value>,
+    current_exe: Option<&Path>,
+    target: &Path,
+    grpc: bool,
+    hub: bool,
+    want_hub: bool,
+) -> bool {
     if result.and_then(|v| v.get("ok")).and_then(Value::as_bool) == Some(true) {
         return true;
     }
@@ -348,22 +395,33 @@ fn wait_for_ports(job: &JobHandle, want_hub: bool) -> (bool, bool) {
 #[tauri::command]
 pub fn services_transferdaemon_binary(app: AppHandle) -> Result<BinaryPlan, String> {
     let current = current_execute();
-    let current_info = current.as_ref().map(|(exe, _)| inspect_binary(Path::new(exe), "current"));
+    let current_info = current
+        .as_ref()
+        .map(|(exe, _)| inspect_binary(Path::new(exe), "current"));
     let recommended = recommended_path().map(|p| inspect_binary(&p, "recommended"));
     let previous = load_history(&app);
     let already = match (&current_info, &recommended) {
-        (Some(c), Some(r)) if c.exists && r.exists => paths_equal(Path::new(&c.path), Path::new(&r.path)),
+        (Some(c), Some(r)) if c.exists && r.exists => {
+            paths_equal(Path::new(&c.path), Path::new(&r.path))
+        }
         _ => false,
     };
-    let can_use = recommended.as_ref().is_some_and(|r| r.exists && r.is_pe && r.has_control_hub && !already);
-    let can_revert = previous.as_ref().is_some_and(|p| Path::new(&p.backup_xml).is_file() && Path::new(&p.execute).is_file());
+    let can_use = recommended
+        .as_ref()
+        .is_some_and(|r| r.exists && r.is_pe && r.has_control_hub && !already);
+    let can_revert = previous
+        .as_ref()
+        .is_some_and(|p| Path::new(&p.backup_xml).is_file() && Path::new(&p.execute).is_file());
     let mut notes = Vec::new();
     if let Some(r) = &recommended {
         if r.has_control_hub {
             notes.push("The recommended build is the transferd.exe in %LOCALAPPDATA%\\transferdaemon\\bin. It includes the control hub Studio's TransferDaemon panel uses.".into());
         }
     } else {
-        notes.push("No recommended build was found at %LOCALAPPDATA%\\transferdaemon\\bin\\transferd.exe.".into());
+        notes.push(
+            "No recommended build was found at %LOCALAPPDATA%\\transferdaemon\\bin\\transferd.exe."
+                .into(),
+        );
     }
     if already {
         notes.push("The scheduled task already runs the recommended build.".into());
@@ -401,18 +459,29 @@ pub struct SwitchArgs {
 #[tauri::command]
 pub fn services_switch_binary(app: AppHandle, args: SwitchArgs) -> Result<u64, String> {
     if args.revert {
-        let previous = load_history(&app).ok_or("There is no previous task definition to revert to.")?;
+        let previous =
+            load_history(&app).ok_or("There is no previous task definition to revert to.")?;
         if !Path::new(&previous.backup_xml).is_file() {
-            return Err(format!("The backup of the previous task is missing ({})", previous.backup_xml));
+            return Err(format!(
+                "The backup of the previous task is missing ({})",
+                previous.backup_xml
+            ));
         }
         if !Path::new(&previous.execute).is_file() {
-            return Err(format!("The previous binary is missing ({})", previous.execute));
+            return Err(format!(
+                "The previous binary is missing ({})",
+                previous.execute
+            ));
         }
         return jobs::start(
             &app,
             "service-binary",
             "Revert TransferDaemon to the previous binary",
-            &["Back up the current task", "Restore the previous task", "Wait for TransferDaemon"],
+            &[
+                "Back up the current task",
+                "Restore the previous task",
+                "Wait for TransferDaemon",
+            ],
             false,
             move |app, job| revert_job(app, job, previous),
         );
@@ -425,18 +494,31 @@ pub fn services_switch_binary(app: AppHandle, args: SwitchArgs) -> Result<u64, S
             return Err("The scheduled task already runs this binary.".into());
         }
     }
-    let dir = path.parent().ok_or("The binary has no parent folder.")?.to_path_buf();
+    let dir = path
+        .parent()
+        .ok_or("The binary has no parent folder.")?
+        .to_path_buf();
     jobs::start(
         &app,
         "service-binary",
         &format!("Use TransferDaemon {}", info.path),
-        &["Check the binary", "Back up the current task", "Switch the scheduled task", "Wait for TransferDaemon"],
+        &[
+            "Check the binary",
+            "Back up the current task",
+            "Switch the scheduled task",
+            "Wait for TransferDaemon",
+        ],
         false,
         move |app, job| switch_job(app, job, info, dir),
     )
 }
 
-fn switch_job(app: &AppHandle, job: &JobHandle, info: BinaryInfo, dir: PathBuf) -> Result<Value, String> {
+fn switch_job(
+    app: &AppHandle,
+    job: &JobHandle,
+    info: BinaryInfo,
+    dir: PathBuf,
+) -> Result<Value, String> {
     job.step("Check the binary");
     job.step_done(
         "Check the binary",
@@ -444,7 +526,12 @@ fn switch_job(app: &AppHandle, job: &JobHandle, info: BinaryInfo, dir: PathBuf) 
         format!(
             "{} bytes, SHA-256 {}…, control hub present",
             info.size,
-            info.sha256.as_deref().unwrap_or("?").chars().take(16).collect::<String>()
+            info.sha256
+                .as_deref()
+                .unwrap_or("?")
+                .chars()
+                .take(16)
+                .collect::<String>()
         ),
     );
 
@@ -463,17 +550,32 @@ fn switch_job(app: &AppHandle, job: &JobHandle, info: BinaryInfo, dir: PathBuf) 
         switched_to: info.path.clone(),
     };
     save_history(app, &history)?;
-    job.step_done("Back up the current task", true, format!("Saved {}", backup.display()));
-    job.log(format!("Previous binary left in place: {}", previous_task.0));
+    job.step_done(
+        "Back up the current task",
+        true,
+        format!("Saved {}", backup.display()),
+    );
+    job.log(format!(
+        "Previous binary left in place: {}",
+        previous_task.0
+    ));
 
     job.step("Switch the scheduled task");
-    let result_path = std::env::temp_dir().join(format!("arp2040-td-task-result-{}.json", jobs::now_ms()));
+    let result_path =
+        std::env::temp_dir().join(format!("arp2040-td-task-result-{}.json", jobs::now_ms()));
     let script = switch_script(&info.path, &dir.display().to_string(), &result_path);
     let outcome = run_elevated(job, &script, &result_path, APPROVAL_TIMEOUT);
     let _ = std::fs::remove_file(&result_path);
     let (grpc, hub) = (port_open(GRPC_PORT), port_open(HUB_PORT));
     let now_exe = current_execute().map(|(exe, _)| PathBuf::from(exe));
-    if switch_succeeded(outcome.as_ref().ok(), now_exe.as_deref(), Path::new(&info.path), grpc, hub, true) {
+    if switch_succeeded(
+        outcome.as_ref().ok(),
+        now_exe.as_deref(),
+        Path::new(&info.path),
+        grpc,
+        hub,
+        true,
+    ) {
         let detail = outcome
             .as_ref()
             .ok()
@@ -485,7 +587,9 @@ fn switch_job(app: &AppHandle, job: &JobHandle, info: BinaryInfo, dir: PathBuf) 
         }
         job.step_done("Switch the scheduled task", true, detail);
     } else {
-        let error = outcome.err().unwrap_or_else(|| "The task was not updated.".into());
+        let error = outcome
+            .err()
+            .unwrap_or_else(|| "The task was not updated.".into());
         job.step_done("Switch the scheduled task", false, error.clone());
         return Err(error);
     }
@@ -493,7 +597,11 @@ fn switch_job(app: &AppHandle, job: &JobHandle, info: BinaryInfo, dir: PathBuf) 
     job.step("Wait for TransferDaemon");
     let (grpc, hub) = wait_for_ports(job, true);
     if grpc && hub {
-        job.step_done("Wait for TransferDaemon", true, format!("gRPC :{GRPC_PORT} and control hub :{HUB_PORT} are listening"));
+        job.step_done(
+            "Wait for TransferDaemon",
+            true,
+            format!("gRPC :{GRPC_PORT} and control hub :{HUB_PORT} are listening"),
+        );
         return Ok(json!({
             "execute": info.path,
             "backupXml": backup.display().to_string(),
@@ -503,14 +611,27 @@ fn switch_job(app: &AppHandle, job: &JobHandle, info: BinaryInfo, dir: PathBuf) 
         }));
     }
     job.log("The new binary did not come up with a control hub; restoring the previous task automatically.");
-    let revert_result = std::env::temp_dir().join(format!("arp2040-td-task-revert-{}.json", jobs::now_ms()));
-    let revert = run_elevated(job, &revert_script(&backup.display().to_string(), &revert_result), &revert_result, APPROVAL_TIMEOUT);
+    let revert_result =
+        std::env::temp_dir().join(format!("arp2040-td-task-revert-{}.json", jobs::now_ms()));
+    let revert = run_elevated(
+        job,
+        &revert_script(&backup.display().to_string(), &revert_result),
+        &revert_result,
+        APPROVAL_TIMEOUT,
+    );
     let _ = std::fs::remove_file(&revert_result);
     let restored = revert.is_ok();
     job.step_done(
         "Wait for TransferDaemon",
         false,
-        format!("gRPC={grpc} hub={hub}; previous task {}", if restored { "restored" } else { "could not be restored automatically" }),
+        format!(
+            "gRPC={grpc} hub={hub}; previous task {}",
+            if restored {
+                "restored"
+            } else {
+                "could not be restored automatically"
+            }
+        ),
     );
     if restored {
         Err("The newer build did not open the control hub in time. The previous task definition was restored automatically.".into())
@@ -521,20 +642,37 @@ fn switch_job(app: &AppHandle, job: &JobHandle, info: BinaryInfo, dir: PathBuf) 
 
 fn revert_job(app: &AppHandle, job: &JobHandle, previous: PreviousBinary) -> Result<Value, String> {
     job.step("Back up the current task");
-    let safety = backup_dir(app)?.join(format!("TransferDaemon_Daemon.pre-revert.{}.xml", jobs::now_ms()));
+    let safety = backup_dir(app)?.join(format!(
+        "TransferDaemon_Daemon.pre-revert.{}.xml",
+        jobs::now_ms()
+    ));
     export_task_xml(&safety)?;
-    job.step_done("Back up the current task", true, format!("Saved {}", safety.display()));
+    job.step_done(
+        "Back up the current task",
+        true,
+        format!("Saved {}", safety.display()),
+    );
 
     job.step("Restore the previous task");
-    let result_path = std::env::temp_dir().join(format!("arp2040-td-task-result-{}.json", jobs::now_ms()));
-    let outcome = run_elevated(job, &revert_script(&previous.backup_xml, &result_path), &result_path, APPROVAL_TIMEOUT);
+    let result_path =
+        std::env::temp_dir().join(format!("arp2040-td-task-result-{}.json", jobs::now_ms()));
+    let outcome = run_elevated(
+        job,
+        &revert_script(&previous.backup_xml, &result_path),
+        &result_path,
+        APPROVAL_TIMEOUT,
+    );
     let _ = std::fs::remove_file(&result_path);
     match outcome {
         Ok(value) if value.get("ok").and_then(Value::as_bool) == Some(true) => {
             job.step_done("Restore the previous task", true, previous.execute.clone());
         }
         Ok(value) => {
-            let error = value.get("error").and_then(Value::as_str).unwrap_or("Restore failed.").to_owned();
+            let error = value
+                .get("error")
+                .and_then(Value::as_str)
+                .unwrap_or("Restore failed.")
+                .to_owned();
             job.step_done("Restore the previous task", false, error.clone());
             return Err(error);
         }
@@ -549,13 +687,21 @@ fn revert_job(app: &AppHandle, job: &JobHandle, previous: PreviousBinary) -> Res
     job.step_done(
         "Wait for TransferDaemon",
         grpc,
-        format!("gRPC :{GRPC_PORT} {} listening (this older build has no control hub)", if grpc { "is" } else { "is not" }),
+        format!(
+            "gRPC :{GRPC_PORT} {} listening (this older build has no control hub)",
+            if grpc { "is" } else { "is not" }
+        ),
     );
     if !grpc {
-        return Err("The previous binary was restored but TransferDaemon did not start listening in time.".into());
+        return Err(
+            "The previous binary was restored but TransferDaemon did not start listening in time."
+                .into(),
+        );
     }
     let _ = hub;
-    Ok(json!({ "execute": previous.execute, "grpc": grpc, "hub": hub, "safetyBackup": safety.display().to_string() }))
+    Ok(
+        json!({ "execute": previous.execute, "grpc": grpc, "hub": hub, "safetyBackup": safety.display().to_string() }),
+    )
 }
 
 #[cfg(test)]
@@ -584,10 +730,14 @@ mod tests {
         assert!(validate_forward(&not_exe).unwrap_err().contains(".exe"));
         let missing = dir.join("missing.exe");
         let _ = std::fs::remove_file(&missing);
-        assert!(validate_forward(&missing).unwrap_err().contains("was not found"));
+        assert!(validate_forward(&missing)
+            .unwrap_err()
+            .contains("was not found"));
         let no_hub = dir.join("old.exe");
         std::fs::write(&no_hub, b"MZ this is an old daemon without a hub").unwrap();
-        assert!(validate_forward(&no_hub).unwrap_err().contains("control hub"));
+        assert!(validate_forward(&no_hub)
+            .unwrap_err()
+            .contains("control hub"));
         let good = dir.join("transferd.exe");
         std::fs::write(&good, b"MZ padding control hub padding control.json").unwrap();
         let info = validate_forward(&good).unwrap();
@@ -597,17 +747,66 @@ mod tests {
     #[test]
     fn switch_succeeded_accepts_ports_when_result_file_is_missing() {
         let target = Path::new(r"C:\Users\x\transferd.exe");
-        assert!(switch_succeeded(None, Some(target), target, true, true, true));
-        assert!(!switch_succeeded(None, Some(target), target, true, false, true));
-        assert!(switch_succeeded(None, Some(target), target, true, false, false));
+        assert!(switch_succeeded(
+            None,
+            Some(target),
+            target,
+            true,
+            true,
+            true
+        ));
+        assert!(!switch_succeeded(
+            None,
+            Some(target),
+            target,
+            true,
+            false,
+            true
+        ));
+        assert!(switch_succeeded(
+            None,
+            Some(target),
+            target,
+            true,
+            false,
+            false
+        ));
         let other = Path::new(r"Z:\old\transferd.exe");
-        assert!(!switch_succeeded(None, Some(other), target, true, true, true));
+        assert!(!switch_succeeded(
+            None,
+            Some(other),
+            target,
+            true,
+            true,
+            true
+        ));
         let ok = json!({"ok": true, "execute": "C:\\Users\\x\\transferd.exe"});
-        assert!(switch_succeeded(Some(&ok), None, target, false, false, true));
+        assert!(switch_succeeded(
+            Some(&ok),
+            None,
+            target,
+            false,
+            false,
+            true
+        ));
         let bad = json!({"ok": false, "error": "nope"});
-        assert!(!switch_succeeded(Some(&bad), Some(other), target, true, true, true));
+        assert!(!switch_succeeded(
+            Some(&bad),
+            Some(other),
+            target,
+            true,
+            true,
+            true
+        ));
         // even a failed result file is overridden when the task and ports already match
-        assert!(switch_succeeded(Some(&bad), Some(target), target, true, true, true));
+        assert!(switch_succeeded(
+            Some(&bad),
+            Some(target),
+            target,
+            true,
+            true,
+            true
+        ));
     }
 
     #[test]

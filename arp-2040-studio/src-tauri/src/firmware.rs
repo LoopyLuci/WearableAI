@@ -104,9 +104,16 @@ pub fn check_image(bytes: &[u8], allow_full: bool) -> Result<(), String> {
     if !boot2_valid(bytes) {
         return Err("This file is not an RP2040 flash image (its boot block checksum is wrong). Use a .bin built for the Nano RP2040 Connect or a Studio backup.".into());
     }
-    let limit = if allow_full { 16 * 1024 * 1024 } else { MAX_PROGRAM_IMAGE };
+    let limit = if allow_full {
+        16 * 1024 * 1024
+    } else {
+        MAX_PROGRAM_IMAGE
+    };
     if bytes.len() > limit {
-        return Err(format!("The image is {} bytes, larger than this board's limit.", bytes.len()));
+        return Err(format!(
+            "The image is {} bytes, larger than this board's limit.",
+            bytes.len()
+        ));
     }
     Ok(())
 }
@@ -118,7 +125,8 @@ fn data_dir(app: &AppHandle, sub: &str) -> Result<PathBuf, String> {
         .map_err(|e| format!("Could not locate the Studio data folder: {e}"))?
         .join("firmware")
         .join(sub);
-    std::fs::create_dir_all(&dir).map_err(|e| format!("Could not create {}: {e}", dir.display()))?;
+    std::fs::create_dir_all(&dir)
+        .map_err(|e| format!("Could not create {}: {e}", dir.display()))?;
     Ok(dir)
 }
 
@@ -150,14 +158,22 @@ pub fn locate_firmware_project(hint: Option<&str>) -> Option<PathBuf> {
 }
 
 pub fn source_version(project: &Path) -> Option<String> {
-    let text = std::fs::read_to_string(project.join("src").join("transport").join("CommandProtocol.cpp")).ok()?;
+    let text = std::fs::read_to_string(
+        project
+            .join("src")
+            .join("transport")
+            .join("CommandProtocol.cpp"),
+    )
+    .ok()?;
     // The default lives in `#define ARP_FIRMWARE_VERSION "x.y.z"` (overridable per build); older sources held it in
     // `FIRMWARE_VERSION[] = "x.y.z"` directly.
-    ["#define ARP_FIRMWARE_VERSION \"", "FIRMWARE_VERSION[] = \""].iter().find_map(|marker| {
-        let start = text.find(marker)? + marker.len();
-        let end = text[start..].find('"')? + start;
-        Some(text[start..end].to_owned())
-    })
+    ["#define ARP_FIRMWARE_VERSION \"", "FIRMWARE_VERSION[] = \""]
+        .iter()
+        .find_map(|marker| {
+            let start = text.find(marker)? + marker.len();
+            let end = text[start..].find('"')? + start;
+            Some(text[start..end].to_owned())
+        })
 }
 
 fn bundled_path(app: &AppHandle) -> Result<PathBuf, String> {
@@ -165,12 +181,16 @@ fn bundled_path(app: &AppHandle) -> Result<PathBuf, String> {
     let path = data_dir(app, "images")?.join(format!("bundled-{}.bin", manifest.version));
     let current = std::fs::read(&path).ok();
     if current.as_deref() != Some(BUNDLED_BIN) {
-        std::fs::write(&path, BUNDLED_BIN).map_err(|e| format!("Could not unpack the bundled firmware: {e}"))?;
+        std::fs::write(&path, BUNDLED_BIN)
+            .map_err(|e| format!("Could not unpack the bundled firmware: {e}"))?;
     }
     Ok(path)
 }
 
-pub fn list_images(app: &AppHandle, project_hint: Option<&str>) -> Result<Vec<FirmwareImage>, String> {
+pub fn list_images(
+    app: &AppHandle,
+    project_hint: Option<&str>,
+) -> Result<Vec<FirmwareImage>, String> {
     let mut images = Vec::new();
     let manifest = bundled_manifest();
     let bundled = bundled_path(app)?;
@@ -189,7 +209,11 @@ pub fn list_images(app: &AppHandle, project_hint: Option<&str>) -> Result<Vec<Fi
         },
     });
     if let Some(project) = locate_firmware_project(project_hint) {
-        let bin = project.join(".pio").join("build").join("nanorp2040connect").join("firmware.bin");
+        let bin = project
+            .join(".pio")
+            .join("build")
+            .join("nanorp2040connect")
+            .join("firmware.bin");
         if let Ok(bytes) = std::fs::read(&bin) {
             let modified = std::fs::metadata(&bin)
                 .and_then(|m| m.modified())
@@ -227,15 +251,23 @@ pub fn list_images(app: &AppHandle, project_hint: Option<&str>) -> Result<Vec<Fi
             if path.extension().and_then(|e| e.to_str()) != Some("bin") {
                 continue;
             }
-            let name = path.file_name().unwrap_or_default().to_string_lossy().to_string();
+            let name = path
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .to_string();
             if kind == "imported" && name.starts_with("bundled-") {
                 continue;
             }
-            let Some(meta) = read_meta(&path) else { continue };
+            let Some(meta) = read_meta(&path) else {
+                continue;
+            };
             let label = match kind {
                 "backup" => format!(
                     "Backup of {} ({})",
-                    meta.version.clone().unwrap_or_else(|| "unknown firmware".into()),
+                    meta.version
+                        .clone()
+                        .unwrap_or_else(|| "unknown firmware".into()),
                     meta.backup_kind.clone().unwrap_or_else(|| "program".into())
                 ),
                 _ => format!("Imported {name}"),
@@ -252,7 +284,11 @@ pub fn list_images(app: &AppHandle, project_hint: Option<&str>) -> Result<Vec<Fi
     Ok(images)
 }
 
-fn find_image(app: &AppHandle, id: &str, project_hint: Option<&str>) -> Result<FirmwareImage, String> {
+fn find_image(
+    app: &AppHandle,
+    id: &str,
+    project_hint: Option<&str>,
+) -> Result<FirmwareImage, String> {
     list_images(app, project_hint)?
         .into_iter()
         .find(|image| image.id == id)
@@ -300,13 +336,19 @@ fn enter_bootloader(job: &JobHandle, picotool: &Path) -> Result<Option<Value>, S
                     true,
                     format!(
                         "{} on {port}",
-                        info.get("firmware").and_then(Value::as_str).unwrap_or("firmware without version report")
+                        info.get("firmware")
+                            .and_then(Value::as_str)
+                            .unwrap_or("firmware without version report")
                     ),
                 );
                 Some(info)
             }
             Err(error) => {
-                job.step_done(S_IDENTIFY, true, format!("Board on {port}; could not read its version ({error})"));
+                job.step_done(
+                    S_IDENTIFY,
+                    true,
+                    format!("Board on {port}; could not read its version ({error})"),
+                );
                 Some(json!({"port": port}))
             }
         }
@@ -332,7 +374,11 @@ fn enter_bootloader(job: &JobHandle, picotool: &Path) -> Result<Option<Value>, S
             return Err("The board did not enter its bootloader after the 1200-baud request. Unplug and replug it, then retry.".into());
         }
     }
-    job.step_done(S_BOOTLOADER, true, "RP2040 ROM bootloader (PICOBOOT) is ready");
+    job.step_done(
+        S_BOOTLOADER,
+        true,
+        "RP2040 ROM bootloader (PICOBOOT) is ready",
+    );
     Ok(identity)
 }
 
@@ -355,32 +401,64 @@ fn save_backup(
         .clone()
         .unwrap_or_else(|| "unknown".into())
         .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || c == '.' { c } else { '_' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '.' {
+                c
+            } else {
+                '_'
+            }
+        })
         .collect();
     let path = data_dir(app, "backups")?.join(format!("backup-{stamp}-{safe_version}-{kind}.bin"));
     let path_text = path.display().to_string();
     let result = if full {
-        board::run_streaming(job, picotool, &["save", "-a", &path_text, "-t", "bin"], Duration::from_secs(900))
+        board::run_streaming(
+            job,
+            picotool,
+            &["save", "-a", &path_text, "-t", "bin"],
+            Duration::from_secs(900),
+        )
     } else {
-        board::run_streaming(job, picotool, &["save", "-p", &path_text, "-t", "bin"], Duration::from_secs(300))
-            .or_else(|error| {
-                job.log(format!("Program-only save was not possible ({error}); saving the first 1 MB instead."));
-                board::run_streaming(
-                    job,
-                    picotool,
-                    &["save", "-r", "0x10000000", "0x10100000", &path_text, "-t", "bin"],
-                    Duration::from_secs(300),
-                )
-            })
+        board::run_streaming(
+            job,
+            picotool,
+            &["save", "-p", &path_text, "-t", "bin"],
+            Duration::from_secs(300),
+        )
+        .or_else(|error| {
+            job.log(format!(
+                "Program-only save was not possible ({error}); saving the first 1 MB instead."
+            ));
+            board::run_streaming(
+                job,
+                picotool,
+                &[
+                    "save",
+                    "-r",
+                    "0x10000000",
+                    "0x10100000",
+                    &path_text,
+                    "-t",
+                    "bin",
+                ],
+                Duration::from_secs(300),
+            )
+        })
     };
     if let Err(error) = result {
         job.step_done(S_BACKUP, false, error.clone());
-        return Err(format!("The backup failed, so nothing was changed on the board: {error}"));
+        return Err(format!(
+            "The backup failed, so nothing was changed on the board: {error}"
+        ));
     }
-    let bytes = std::fs::read(&path).map_err(|e| format!("The backup file could not be read back: {e}"))?;
+    let bytes =
+        std::fs::read(&path).map_err(|e| format!("The backup file could not be read back: {e}"))?;
     if !boot2_valid(&bytes) {
         job.step_done(S_BACKUP, false, "The saved image has no valid boot block");
-        return Err("The backup does not look like a bootable image, so nothing was changed on the board.".into());
+        return Err(
+            "The backup does not look like a bootable image, so nothing was changed on the board."
+                .into(),
+        );
     }
     let meta = ImageMeta {
         version,
@@ -389,7 +467,10 @@ fn save_backup(
         created_at_ms: stamp,
         note: Some(note.to_owned()),
         backup_kind: Some(kind.into()),
-        source_port: identity.and_then(|i| i.get("port")).and_then(Value::as_str).map(str::to_owned),
+        source_port: identity
+            .and_then(|i| i.get("port"))
+            .and_then(Value::as_str)
+            .map(str::to_owned),
     };
     write_meta(&path, &meta)?;
     job.step_done(
@@ -397,11 +478,20 @@ fn save_backup(
         true,
         format!("{} bytes, SHA-256 {}…", meta.size, &meta.sha256[..16]),
     );
-    let name = path.file_name().unwrap_or_default().to_string_lossy().to_string();
+    let name = path
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .to_string();
     Ok(FirmwareImage {
         id: format!("backup:{name}"),
         kind: "backup".into(),
-        label: format!("Backup of {}", meta.version.clone().unwrap_or_else(|| "unknown firmware".into())),
+        label: format!(
+            "Backup of {}",
+            meta.version
+                .clone()
+                .unwrap_or_else(|| "unknown firmware".into())
+        ),
         path: path_text,
         meta,
     })
@@ -422,7 +512,11 @@ fn clear_settings_sector(job: &JobHandle, picotool: &Path) -> Result<(), String>
     let _ = std::fs::remove_file(&blank);
     match result {
         Ok(_) => {
-            job.step_done(S_SETTINGS, true, "Pairing confirmation mode reset to the default (Studio confirmation)");
+            job.step_done(
+                S_SETTINGS,
+                true,
+                "Pairing confirmation mode reset to the default (Studio confirmation)",
+            );
             Ok(())
         }
         Err(error) => {
@@ -444,7 +538,15 @@ fn write_image(job: &JobHandle, picotool: &Path, image: &Path) -> Result<(), Str
     ) {
         Ok(output) => {
             let verified = output.contains("OK") || output.to_ascii_lowercase().contains("verif");
-            job.step_done(S_WRITE, true, if verified { "Written and verified" } else { "Written" });
+            job.step_done(
+                S_WRITE,
+                true,
+                if verified {
+                    "Written and verified"
+                } else {
+                    "Written"
+                },
+            );
             Ok(())
         }
         Err(error) => {
@@ -474,19 +576,28 @@ fn wait_for_application(job: &JobHandle, expected_version: Option<&str>) -> Resu
                     last_error = "the firmware is not printing anything".into();
                     break;
                 }
-                let version = info.pointer("/result/firmware").and_then(Value::as_str).map(str::to_owned);
+                let version = info
+                    .pointer("/result/firmware")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned);
                 if let (Some(expected), Some(actual)) = (expected_version, version.as_deref()) {
                     if expected != actual {
                         job.step_done(S_WAIT, false, format!("Runs {actual}, expected {expected}"));
-                        return Err(format!("The board runs firmware {actual}, not the expected {expected}."));
+                        return Err(format!(
+                            "The board runs firmware {actual}, not the expected {expected}."
+                        ));
                     }
                 }
                 let detail = format!(
                     "Running {} on {port}",
-                    version.clone().unwrap_or_else(|| "firmware without a command channel".into())
+                    version
+                        .clone()
+                        .unwrap_or_else(|| "firmware without a command channel".into())
                 );
                 job.step_done(S_WAIT, true, detail);
-                return Ok(json!({"port": port, "firmware": version, "capabilities": caps, "info": info.get("result")}));
+                return Ok(
+                    json!({"port": port, "firmware": version, "capabilities": caps, "info": info.get("result")}),
+                );
             }
             Err(error) => {
                 last_error = error;
@@ -495,7 +606,9 @@ fn wait_for_application(job: &JobHandle, expected_version: Option<&str>) -> Resu
         }
     }
     job.step_done(S_WAIT, false, last_error.clone());
-    Err(format!("The board came back on {port} but did not respond: {last_error}."))
+    Err(format!(
+        "The board came back on {port} but did not respond: {last_error}."
+    ))
 }
 
 fn auto_restore(job: &JobHandle, picotool: &Path, backup: &FirmwareImage) -> Result<Value, String> {
@@ -518,7 +631,16 @@ fn auto_restore(job: &JobHandle, picotool: &Path, backup: &FirmwareImage) -> Res
     let result = board::run_streaming(
         job,
         picotool,
-        &["load", "-v", "-x", &backup.path, "-t", "bin", "-o", "0x10000000"],
+        &[
+            "load",
+            "-v",
+            "-x",
+            &backup.path,
+            "-t",
+            "bin",
+            "-o",
+            "0x10000000",
+        ],
         Duration::from_secs(600),
     );
     job.set_cancellable(true);
@@ -546,20 +668,38 @@ pub struct FlashOptions {
 }
 
 /// Backup, write, verify, wait; restore the backup automatically when the new image fails.
-fn flash_job(app: &AppHandle, job: &JobHandle, image: FirmwareImage, options: FlashOptions) -> Result<Value, String> {
+fn flash_job(
+    app: &AppHandle,
+    job: &JobHandle,
+    image: FirmwareImage,
+    options: FlashOptions,
+) -> Result<Value, String> {
     job.step(S_CHECK);
-    let bytes = std::fs::read(&image.path).map_err(|e| format!("Could not read {}: {e}", image.path))?;
+    let bytes =
+        std::fs::read(&image.path).map_err(|e| format!("Could not read {}: {e}", image.path))?;
     let full_image = image.meta.backup_kind.as_deref() == Some("full");
     check_image(&bytes, full_image)?;
     let sha = tools::sha256_hex(&bytes);
     if sha != image.meta.sha256 {
         job.step_done(S_CHECK, false, "Checksum mismatch");
-        return Err(format!("{} changed on disk since it was recorded (SHA-256 mismatch); refusing to flash it.", image.label));
+        return Err(format!(
+            "{} changed on disk since it was recorded (SHA-256 mismatch); refusing to flash it.",
+            image.label
+        ));
     }
-    job.step_done(S_CHECK, true, format!("{} bytes, SHA-256 {}…, boot block valid", bytes.len(), &sha[..16]));
+    job.step_done(
+        S_CHECK,
+        true,
+        format!(
+            "{} bytes, SHA-256 {}…, boot block valid",
+            bytes.len(),
+            &sha[..16]
+        ),
+    );
 
     job.step(S_TOOLS);
-    let picotool = tools::ensure_picotool(app, job).inspect_err(|e| job.step_done(S_TOOLS, false, e.clone()))?;
+    let picotool = tools::ensure_picotool(app, job)
+        .inspect_err(|e| job.step_done(S_TOOLS, false, e.clone()))?;
     job.step_done(S_TOOLS, true, picotool.display().to_string());
 
     job.step(S_PORT);
@@ -595,7 +735,11 @@ fn flash_job(app: &AppHandle, job: &JobHandle, image: FirmwareImage, options: Fl
         outcome = write_image(job, &picotool, Path::new(&image.path));
     }
     job.set_cancellable(true);
-    let expected = if image.kind == "backup" { None } else { image.meta.version.clone() };
+    let expected = if image.kind == "backup" {
+        None
+    } else {
+        image.meta.version.clone()
+    };
     let booted = outcome.and_then(|()| wait_for_application(job, expected.as_deref()));
     match booted {
         Ok(state) => {
@@ -615,7 +759,10 @@ fn flash_job(app: &AppHandle, job: &JobHandle, image: FirmwareImage, options: Fl
             let restored = auto_restore(job, &picotool, &backup);
             drop(lease);
             match restored {
-                Ok(_) => Err(format!("{error} The previous firmware was restored automatically from {}.", backup.label)),
+                Ok(_) => Err(format!(
+                    "{error} The previous firmware was restored automatically from {}.",
+                    backup.label
+                )),
                 Err(restore_error) => Err(format!("{error} {restore_error}")),
             }
         }
@@ -624,12 +771,20 @@ fn flash_job(app: &AppHandle, job: &JobHandle, image: FirmwareImage, options: Fl
 
 fn backup_job(app: &AppHandle, job: &JobHandle, full: bool) -> Result<Value, String> {
     job.step(S_TOOLS);
-    let picotool = tools::ensure_picotool(app, job).inspect_err(|e| job.step_done(S_TOOLS, false, e.clone()))?;
+    let picotool = tools::ensure_picotool(app, job)
+        .inspect_err(|e| job.step_done(S_TOOLS, false, e.clone()))?;
     job.step_done(S_TOOLS, true, picotool.display().to_string());
     job.step(S_PORT);
     let serial = app.state::<SerialConnection>();
     let lease = serial.lease("backing up firmware")?;
-    job.step_done(S_PORT, true, lease.previous_port().map(|p| format!("Paused {p}")).unwrap_or_default());
+    job.step_done(
+        S_PORT,
+        true,
+        lease
+            .previous_port()
+            .map(|p| format!("Paused {p}"))
+            .unwrap_or_default(),
+    );
     let identity = enter_bootloader(job, &picotool)?;
     let backup = save_backup(
         app,
@@ -637,7 +792,11 @@ fn backup_job(app: &AppHandle, job: &JobHandle, full: bool) -> Result<Value, Str
         &picotool,
         identity.as_ref(),
         full,
-        if full { "Full 16 MB flash image" } else { "Firmware backup" },
+        if full {
+            "Full 16 MB flash image"
+        } else {
+            "Firmware backup"
+        },
     );
     job.step(S_REBOOT);
     let reboot = board::run_streaming(job, &picotool, &["reboot"], Duration::from_secs(30));
@@ -645,7 +804,8 @@ fn backup_job(app: &AppHandle, job: &JobHandle, full: bool) -> Result<Value, Str
     job.step_done(
         S_REBOOT,
         reboot.is_ok() && back.is_some(),
-        back.map(|p| format!("Running again on {p}")).unwrap_or_else(|| "The board has not re-appeared yet".into()),
+        back.map(|p| format!("Running again on {p}"))
+            .unwrap_or_else(|| "The board has not re-appeared yet".into()),
     );
     drop(lease);
     let backup = backup?;
@@ -658,12 +818,20 @@ fn reboot_job(app: &AppHandle, job: &JobHandle) -> Result<Value, String> {
     job.step_done(S_TOOLS, true, picotool.display().to_string());
     job.step(S_REBOOT);
     if !bootloader_present(&picotool) {
-        job.step_done(S_REBOOT, true, "The board is not in its bootloader; nothing to do");
+        job.step_done(
+            S_REBOOT,
+            true,
+            "The board is not in its bootloader; nothing to do",
+        );
         return Ok(json!({"rebooted": false}));
     }
     board::run_streaming(job, &picotool, &["reboot"], Duration::from_secs(30))?;
     let back = board::wait_for_runtime_port(Duration::from_secs(30), Some(job));
-    job.step_done(S_REBOOT, back.is_some(), back.clone().unwrap_or_else(|| "Not back yet".into()));
+    job.step_done(
+        S_REBOOT,
+        back.is_some(),
+        back.clone().unwrap_or_else(|| "Not back yet".into()),
+    );
     Ok(json!({"rebooted": true, "port": back}))
 }
 
@@ -696,7 +864,10 @@ pub struct FirmwareOverview {
 }
 
 #[tauri::command]
-pub async fn firmware_overview(app: AppHandle, project_path: Option<String>) -> Result<FirmwareOverview, String> {
+pub async fn firmware_overview(
+    app: AppHandle,
+    project_path: Option<String>,
+) -> Result<FirmwareOverview, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let tools = tools::tool_overview(&app);
         let picotool = tools[0].clone();
@@ -714,7 +885,8 @@ pub async fn firmware_overview(app: AppHandle, project_path: Option<String>) -> 
             pio,
             runtime_port,
             bootloader,
-            project: locate_firmware_project(project_path.as_deref()).map(|p| p.display().to_string()),
+            project: locate_firmware_project(project_path.as_deref())
+                .map(|p| p.display().to_string()),
             backups_dir: data_dir(&app, "backups")?.display().to_string(),
             busy_job,
         })
@@ -759,10 +931,15 @@ pub fn firmware_prepare_flash(
     options: Option<FlashOptions>,
 ) -> Result<PreparedFlash, String> {
     let image = find_image(&app, &image_id, project_path.as_deref())?;
-    let bytes = std::fs::read(&image.path).map_err(|e| format!("Could not read {}: {e}", image.path))?;
+    let bytes =
+        std::fs::read(&image.path).map_err(|e| format!("Could not read {}: {e}", image.path))?;
     check_image(&bytes, image.meta.backup_kind.as_deref() == Some("full"))?;
     let options = options.unwrap_or_default();
-    let verb = if image.kind == "backup" { "Restore" } else { "Flash" };
+    let verb = if image.kind == "backup" {
+        "Restore"
+    } else {
+        "Flash"
+    };
     let summary = format!(
         "{verb} {} ({} bytes, SHA-256 {}…). Studio first saves a backup of the firmware now on the board, then writes and verifies the image. If the board does not come back with a working firmware, Studio restores that backup automatically.{}",
         image.label,
@@ -773,14 +950,33 @@ pub fn firmware_prepare_flash(
     let mut token = [0_u8; 16];
     getrandom::getrandom(&mut token).map_err(|e| e.to_string())?;
     let token = crate::device_commands::to_hex(&token);
-    let mut pending = state.pending.lock().map_err(|_| "Firmware state is unavailable.".to_owned())?;
+    let mut pending = state
+        .pending
+        .lock()
+        .map_err(|_| "Firmware state is unavailable.".to_owned())?;
     pending.retain(|_, p| p.created.elapsed() < CONFIRMATION_TTL);
-    pending.insert(token.clone(), PendingFlash { image: image.clone(), options, created: Instant::now() });
-    Ok(PreparedFlash { token, image, summary, expires_in_ms: CONFIRMATION_TTL.as_millis() as u64 })
+    pending.insert(
+        token.clone(),
+        PendingFlash {
+            image: image.clone(),
+            options,
+            created: Instant::now(),
+        },
+    );
+    Ok(PreparedFlash {
+        token,
+        image,
+        summary,
+        expires_in_ms: CONFIRMATION_TTL.as_millis() as u64,
+    })
 }
 
 #[tauri::command]
-pub fn firmware_start_flash(app: AppHandle, state: State<'_, FirmwareState>, token: String) -> Result<u64, String> {
+pub fn firmware_start_flash(
+    app: AppHandle,
+    state: State<'_, FirmwareState>,
+    token: String,
+) -> Result<u64, String> {
     let pending = state
         .pending
         .lock()
@@ -791,15 +987,24 @@ pub fn firmware_start_flash(app: AppHandle, state: State<'_, FirmwareState>, tok
         return Err("This confirmation expired. Choose the image again.".into());
     }
     let restore = pending.image.kind == "backup";
-    let title = format!("{} {}", if restore { "Restore" } else { "Flash" }, pending.image.label);
+    let title = format!(
+        "{} {}",
+        if restore { "Restore" } else { "Flash" },
+        pending.image.label
+    );
     let mut steps = vec![S_CHECK, S_TOOLS, S_PORT, S_IDENTIFY, S_BOOTLOADER, S_BACKUP];
     if pending.options.clear_settings {
         steps.push(S_SETTINGS);
     }
     steps.extend([S_WRITE, S_WAIT, S_RESTORE]);
-    jobs::start(&app, if restore { "restore" } else { "flash" }, &title, &steps, true, move |app, job| {
-        flash_job(app, job, pending.image, pending.options)
-    })
+    jobs::start(
+        &app,
+        if restore { "restore" } else { "flash" },
+        &title,
+        &steps,
+        true,
+        move |app, job| flash_job(app, job, pending.image, pending.options),
+    )
 }
 
 #[tauri::command]
@@ -811,12 +1016,23 @@ pub fn firmware_discard_flash(state: State<'_, FirmwareState>, token: String) {
 
 #[tauri::command]
 pub fn firmware_backup(app: AppHandle, full: bool) -> Result<u64, String> {
-    let title = if full { "Back up the full flash (16 MB)" } else { "Back up the current firmware" };
+    let title = if full {
+        "Back up the full flash (16 MB)"
+    } else {
+        "Back up the current firmware"
+    };
     jobs::start(
         &app,
         "backup",
         title,
-        &[S_TOOLS, S_PORT, S_IDENTIFY, S_BOOTLOADER, S_BACKUP, S_REBOOT],
+        &[
+            S_TOOLS,
+            S_PORT,
+            S_IDENTIFY,
+            S_BOOTLOADER,
+            S_BACKUP,
+            S_REBOOT,
+        ],
         true,
         move |app, job| backup_job(app, job, full),
     )
@@ -826,12 +1042,20 @@ pub fn firmware_backup(app: AppHandle, full: bool) -> Result<u64, String> {
 /// recovery path if strict (face-down) mode is on and the board cannot be held face down.
 fn clear_settings_job(app: &AppHandle, job: &JobHandle) -> Result<Value, String> {
     job.step(S_TOOLS);
-    let picotool = tools::ensure_picotool(app, job).inspect_err(|e| job.step_done(S_TOOLS, false, e.clone()))?;
+    let picotool = tools::ensure_picotool(app, job)
+        .inspect_err(|e| job.step_done(S_TOOLS, false, e.clone()))?;
     job.step_done(S_TOOLS, true, picotool.display().to_string());
     job.step(S_PORT);
     let serial = app.state::<SerialConnection>();
     let lease = serial.lease("clearing device settings")?;
-    job.step_done(S_PORT, true, lease.previous_port().map(|p| format!("Paused {p}")).unwrap_or_default());
+    job.step_done(
+        S_PORT,
+        true,
+        lease
+            .previous_port()
+            .map(|p| format!("Paused {p}"))
+            .unwrap_or_default(),
+    );
     enter_bootloader(job, &picotool)?;
     let cleared = clear_settings_sector(job, &picotool);
     job.step(S_REBOOT);
@@ -840,7 +1064,9 @@ fn clear_settings_job(app: &AppHandle, job: &JobHandle) -> Result<Value, String>
     job.step_done(
         S_REBOOT,
         reboot.is_ok() && back.is_some(),
-        back.clone().map(|p| format!("Running again on {p}")).unwrap_or_else(|| "The board has not re-appeared yet".into()),
+        back.clone()
+            .map(|p| format!("Running again on {p}"))
+            .unwrap_or_else(|| "The board has not re-appeared yet".into()),
     );
     cleared?;
     let info = back.as_deref().and_then(|p| board::probe(p).ok());
@@ -854,7 +1080,14 @@ pub fn firmware_clear_settings(app: AppHandle) -> Result<u64, String> {
         &app,
         "clear-settings",
         "Clear device settings",
-        &[S_TOOLS, S_PORT, S_IDENTIFY, S_BOOTLOADER, S_SETTINGS, S_REBOOT],
+        &[
+            S_TOOLS,
+            S_PORT,
+            S_IDENTIFY,
+            S_BOOTLOADER,
+            S_SETTINGS,
+            S_REBOOT,
+        ],
         true,
         clear_settings_job,
     )
@@ -862,21 +1095,42 @@ pub fn firmware_clear_settings(app: AppHandle) -> Result<u64, String> {
 
 #[tauri::command]
 pub fn firmware_reboot_to_application(app: AppHandle) -> Result<u64, String> {
-    jobs::start(&app, "reboot", "Leave the bootloader", &[S_TOOLS, S_REBOOT], true, reboot_job)
+    jobs::start(
+        &app,
+        "reboot",
+        "Leave the bootloader",
+        &[S_TOOLS, S_REBOOT],
+        true,
+        reboot_job,
+    )
 }
 
 #[tauri::command]
 pub fn firmware_import(app: AppHandle, path: String) -> Result<FirmwareImage, String> {
     let source = PathBuf::from(path.trim());
-    let bytes = std::fs::read(&source).map_err(|e| format!("Could not read {}: {e}", source.display()))?;
+    let bytes =
+        std::fs::read(&source).map_err(|e| format!("Could not read {}: {e}", source.display()))?;
     check_image(&bytes, bytes.len() > MAX_PROGRAM_IMAGE)?;
     let name = source
         .file_name()
         .map(|n| n.to_string_lossy().to_string())
         .unwrap_or_else(|| "image.bin".into());
     let stamp = jobs::now_ms();
-    let safe: String = name.chars().map(|c| if c.is_ascii_alphanumeric() || c == '.' || c == '-' { c } else { '_' }).collect();
-    let safe = if safe.ends_with(".bin") { safe } else { format!("{safe}.bin") };
+    let safe: String = name
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '.' || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let safe = if safe.ends_with(".bin") {
+        safe
+    } else {
+        format!("{safe}.bin")
+    };
     let target = data_dir(&app, "images")?.join(format!("{stamp}-{safe}"));
     std::fs::write(&target, &bytes).map_err(|e| format!("Could not import the image: {e}"))?;
     let meta = ImageMeta {
@@ -889,34 +1143,69 @@ pub fn firmware_import(app: AppHandle, path: String) -> Result<FirmwareImage, St
         source_port: None,
     };
     write_meta(&target, &meta)?;
-    let file = target.file_name().unwrap_or_default().to_string_lossy().to_string();
-    Ok(FirmwareImage { id: format!("imported:{file}"), kind: "imported".into(), label: format!("Imported {file}"), path: target.display().to_string(), meta })
+    let file = target
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .to_string();
+    Ok(FirmwareImage {
+        id: format!("imported:{file}"),
+        kind: "imported".into(),
+        label: format!("Imported {file}"),
+        path: target.display().to_string(),
+        meta,
+    })
 }
 
 #[tauri::command]
 pub fn firmware_build(app: AppHandle, project_path: Option<String>) -> Result<u64, String> {
     let project = locate_firmware_project(project_path.as_deref())
         .ok_or("No firmware project (arp-2040/firmware with platformio.ini) was found. Set its folder in Settings.")?;
-    jobs::start(&app, "build", "Build firmware from source", &["Prepare PlatformIO", "Compile"], false, move |app, job| {
-        job.step("Prepare PlatformIO");
-        let (pio, source) = match tools::locate_pio(app) {
-            Some(found) => found,
-            None => {
-                job.log("PlatformIO is not installed; installing it into Studio's tools folder.");
-                (tools::install_platformio(app, job)?, "app")
-            }
-        };
-        job.step_done("Prepare PlatformIO", true, pio.display().to_string());
-        job.step("Compile");
-        let core = tools::pio_core_dir(app, source);
-        let envs: Vec<(&str, &std::ffi::OsStr)> =
-            core.as_ref().map(|c| vec![("PLATFORMIO_CORE_DIR", c.as_os_str())]).unwrap_or_default();
-        board::run_streaming_env(job, &pio, &["run", "-e", "nanorp2040connect"], &envs, Some(&project), Duration::from_secs(1800))?;
-        let bin = project.join(".pio").join("build").join("nanorp2040connect").join("firmware.bin");
-        let bytes = std::fs::read(&bin).map_err(|e| format!("The build finished but {} is missing: {e}", bin.display()))?;
-        job.step_done("Compile", true, format!("{} bytes", bytes.len()));
-        Ok(json!({"path": bin.display().to_string(), "sha256": tools::sha256_hex(&bytes), "version": source_version(&project)}))
-    })
+    jobs::start(
+        &app,
+        "build",
+        "Build firmware from source",
+        &["Prepare PlatformIO", "Compile"],
+        false,
+        move |app, job| {
+            job.step("Prepare PlatformIO");
+            let (pio, source) = match tools::locate_pio(app) {
+                Some(found) => found,
+                None => {
+                    job.log(
+                        "PlatformIO is not installed; installing it into Studio's tools folder.",
+                    );
+                    (tools::install_platformio(app, job)?, "app")
+                }
+            };
+            job.step_done("Prepare PlatformIO", true, pio.display().to_string());
+            job.step("Compile");
+            let core = tools::pio_core_dir(app, source);
+            let envs: Vec<(&str, &std::ffi::OsStr)> = core
+                .as_ref()
+                .map(|c| vec![("PLATFORMIO_CORE_DIR", c.as_os_str())])
+                .unwrap_or_default();
+            board::run_streaming_env(
+                job,
+                &pio,
+                &["run", "-e", "nanorp2040connect"],
+                &envs,
+                Some(&project),
+                Duration::from_secs(1800),
+            )?;
+            let bin = project
+                .join(".pio")
+                .join("build")
+                .join("nanorp2040connect")
+                .join("firmware.bin");
+            let bytes = std::fs::read(&bin)
+                .map_err(|e| format!("The build finished but {} is missing: {e}", bin.display()))?;
+            job.step_done("Compile", true, format!("{} bytes", bytes.len()));
+            Ok(
+                json!({"path": bin.display().to_string(), "sha256": tools::sha256_hex(&bytes), "version": source_version(&project)}),
+            )
+        },
+    )
 }
 
 #[cfg(test)]
@@ -945,6 +1234,9 @@ mod tests {
     #[test]
     fn bundled_version_matches_firmware_source() {
         let project = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../arp-2040/firmware");
-        assert_eq!(source_version(&project).as_deref(), Some(bundled_manifest().version.as_str()));
+        assert_eq!(
+            source_version(&project).as_deref(),
+            Some(bundled_manifest().version.as_str())
+        );
     }
 }
