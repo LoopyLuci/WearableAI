@@ -103,6 +103,8 @@ pub fn run() {
             crate::integrations::compute_fabric_operations,
             crate::compute_fabric_jobs::compute_fabric_prepare_submit,
             crate::compute_fabric_jobs::compute_fabric_prepare_cancel,
+            crate::compute_fabric_jobs::compute_fabric_prepare_publish_firmware,
+            crate::compute_fabric_jobs::compute_fabric_wearables,
             crate::compute_fabric_jobs::compute_fabric_confirm,
             crate::compute_fabric_jobs::compute_fabric_discard,
             crate::integrations::transferd_status,

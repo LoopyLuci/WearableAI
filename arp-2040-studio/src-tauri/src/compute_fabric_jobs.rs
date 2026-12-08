@@ -52,6 +52,7 @@ enum PendingAction {
     Cancel { id: String },
     PairingInvite { ttl_s: u64 },
     PairingAccept { invite: String, name: String },
+    PublishFirmware { data_base64: String, sha256: String, size: u64, version: String },
 }
 
 struct Pending {
@@ -371,6 +372,31 @@ async fn execute(
                 detail: Some(result),
             })
         }
+        PendingAction::PublishFirmware { data_base64, sha256, size, version } => {
+            let result = call_mutating(
+                client,
+                endpoint,
+                token,
+                "artifacts.put",
+                &json!({"data_base64": data_base64}),
+            )
+            .await?;
+            let stored = result.get("size").and_then(Value::as_u64);
+            if stored != Some(size) {
+                return Err(format!(
+                    "ComputeFabric stored {stored:?} bytes for a {size}-byte firmware image; the artifact is not trusted."
+                ));
+            }
+            let hash = result.get("hash").and_then(Value::as_str).unwrap_or_default();
+            if hash.is_empty() {
+                return Err("ComputeFabric stored the firmware but returned no artifact hash.".to_owned());
+            }
+            Ok(ActionResult {
+                action: "published".into(),
+                job_id: String::new(),
+                detail: Some(json!({"artifact_hash": hash, "sha256": sha256, "size": size, "version": version})),
+            })
+        }
         PendingAction::PairingAccept { invite, name } => {
             let result = call_mutating(
                 client,
@@ -435,6 +461,108 @@ pub fn prepare_pairing_accept(
         now,
     )?;
     Ok(prepared(id, endpoint, summary, json!({"name": name})))
+}
+
+/// Prepare publishing a firmware image as a ComputeFabric artifact. The image must match the
+/// sha256 and size in its manifest (the same check Studio makes before flashing). Publishing
+/// only stores bytes on the fabric; flashing stays in Studio.
+pub fn prepare_publish_firmware(
+    store: &ComputeFabricConfirmations,
+    base_url: &str,
+    image: &[u8],
+    manifest: &crate::firmware::BundledManifest,
+    now: Instant,
+) -> Result<PreparedAction, String> {
+    use base64::Engine as _;
+    let endpoint = normalize_endpoint(base_url)?;
+    let digest = crate::tools::sha256_hex(image);
+    if !digest.eq_ignore_ascii_case(&manifest.sha256) || image.len() as u64 != manifest.size {
+        return Err("The firmware image does not match its manifest (sha256 or size); it will not be published.".to_owned());
+    }
+    if image.is_empty() || image.len() > MAX_FIRMWARE_ARTIFACT {
+        return Err(format!("A firmware artifact must be 1 to {MAX_FIRMWARE_ARTIFACT} bytes."));
+    }
+    let summary = format!(
+        "Store firmware {} ({} bytes, sha256 {}) as an artifact on ComputeFabric at {endpoint}. Nodes of the fabric can fetch it; nothing is flashed.",
+        manifest.version,
+        image.len(),
+        &digest[..16.min(digest.len())]
+    );
+    let action = PendingAction::PublishFirmware {
+        data_base64: base64::engine::general_purpose::STANDARD.encode(image),
+        sha256: digest.clone(),
+        size: image.len() as u64,
+        version: manifest.version.clone(),
+    };
+    let id = store.insert(endpoint.clone(), action, now)?;
+    Ok(prepared(
+        id,
+        endpoint,
+        summary,
+        json!({"sha256": digest, "size": image.len(), "version": manifest.version}),
+    ))
+}
+
+const MAX_FIRMWARE_ARTIFACT: usize = 4 * 1024 * 1024;
+
+#[tauri::command]
+pub fn compute_fabric_prepare_publish_firmware(
+    state: tauri::State<'_, ComputeFabricConfirmations>,
+    base_url: String,
+) -> Result<PreparedAction, String> {
+    let (image, manifest) = crate::firmware::bundled_image();
+    prepare_publish_firmware(&state, &base_url, image, &manifest, Instant::now())
+}
+
+/// Entity ids of the `wearable` platform devices in a `devices.list` result.
+pub fn wearable_entity_ids(devices: &Value) -> Vec<String> {
+    let mut ids = Vec::new();
+    for device in devices.get("wearable").and_then(Value::as_array).into_iter().flatten() {
+        if let Some(id) = device.get("entity_id").and_then(Value::as_str) {
+            ids.push(id.to_owned());
+        }
+        for entity in device.get("entities").and_then(Value::as_array).into_iter().flatten() {
+            let id = entity.as_str().or_else(|| entity.get("entity_id").and_then(Value::as_str));
+            if let Some(id) = id {
+                ids.push(id.to_owned());
+            }
+        }
+    }
+    ids.sort();
+    ids.dedup();
+    ids.truncate(MAX_WEARABLE_ENTITIES);
+    ids
+}
+
+const MAX_WEARABLE_ENTITIES: usize = 200;
+
+/// Read-only: the `wearable` devices this fabric holds (`devices.list`) and the home states of
+/// their entities (`home.states`). A fabric without the wearable platform answers with none.
+pub async fn fetch_wearables(
+    client: &Client,
+    endpoint: &str,
+    token: Option<&str>,
+) -> Result<Value, String> {
+    let all = call_mutating(client, endpoint, token, "devices.list", &json!({"fabric": true})).await?;
+    let devices: Vec<Value> = all
+        .get("wearable")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let ids = wearable_entity_ids(&all);
+    let states = if ids.is_empty() {
+        json!([])
+    } else {
+        call_mutating(client, endpoint, token, "home.states", &json!({"entity_id": ids})).await?
+    };
+    Ok(json!({"endpoint": endpoint, "devices": devices, "states": states}))
+}
+
+#[tauri::command]
+pub async fn compute_fabric_wearables(base_url: String) -> Result<Value, String> {
+    let endpoint = normalize_endpoint(&base_url)?;
+    let client = compute_fabric_client()?;
+    fetch_wearables(&client, &endpoint, cf_token().as_deref()).await
 }
 
 fn cf_token() -> Option<String> {
@@ -757,5 +885,146 @@ mod tests {
         let accept = prepare_pairing_accept(&store, "http://127.0.0.1:7878", " cf-invite ", "studio", now).unwrap();
         let (_, action) = store.take(&accept.confirmation_id, now).unwrap();
         assert_eq!(action, PendingAction::PairingAccept { invite: "cf-invite".into(), name: "studio".into() });
+    }
+
+    fn manifest_for(image: &[u8]) -> crate::firmware::BundledManifest {
+        crate::firmware::BundledManifest {
+            version: "0.4.0".into(),
+            sha256: crate::tools::sha256_hex(image),
+            size: image.len() as u64,
+            source_commit: "abc".into(),
+            board: "nano-rp2040-connect".into(),
+        }
+    }
+
+    #[test]
+    fn publishing_firmware_checks_the_manifest_and_needs_confirmation() {
+        let store = ComputeFabricConfirmations::default();
+        let now = Instant::now();
+        let image = vec![7_u8; 300];
+        let mut manifest = manifest_for(&image);
+        let prepared = prepare_publish_firmware(&store, "http://127.0.0.1:7878", &image, &manifest, now).unwrap();
+        assert!(prepared.summary.contains("nothing is flashed"));
+        assert_eq!(prepared.request["sha256"], manifest.sha256);
+        let (_, action) = store.take(&prepared.confirmation_id, now).unwrap();
+        assert!(matches!(action, PendingAction::PublishFirmware { size: 300, .. }));
+        // The bundled image really matches its manifest, so the shipped path works.
+        let (bundled, bundled_manifest) = crate::firmware::bundled_image();
+        assert!(prepare_publish_firmware(&store, "http://127.0.0.1:7878", bundled, &bundled_manifest, now).is_ok());
+        // A tampered image, a wrong size and a remote endpoint are refused before anything is stored.
+        manifest.sha256 = "0".repeat(64);
+        assert!(prepare_publish_firmware(&store, "http://127.0.0.1:7878", &image, &manifest, now).is_err());
+        let mut manifest = manifest_for(&image);
+        manifest.size += 1;
+        assert!(prepare_publish_firmware(&store, "http://127.0.0.1:7878", &image, &manifest, now).is_err());
+        assert!(prepare_publish_firmware(&store, "http://example.com:7878", &image, &manifest_for(&image), now).is_err());
+    }
+
+    #[test]
+    fn publish_uploads_base64_and_verifies_the_stored_size() {
+        let image = vec![1_u8, 2, 3, 4, 5];
+        let manifest = manifest_for(&image);
+        let store = ComputeFabricConfirmations::default();
+        let now = Instant::now();
+        let prepared = prepare_publish_firmware(&store, "http://127.0.0.1:1", &image, &manifest, now).unwrap();
+        let (_, action) = store.take(&prepared.confirmation_id, now).unwrap();
+
+        let (port, server) = serve_once("200 OK", r#"{"ok":true,"result":{"hash":"b3hash","size":5}}"#);
+        let result = tauri::async_runtime::block_on(execute(
+            &compute_fabric_client().unwrap(),
+            &format!("http://127.0.0.1:{port}"),
+            Some("tok"),
+            action.clone(),
+        ))
+        .unwrap();
+        let (headers, body) = server.join().unwrap();
+        assert!(headers.contains("post /api/v1/artifacts.put"));
+        assert!(headers.contains("authorization: bearer tok"));
+        assert_eq!(body, r#"{"data_base64":"AQIDBAU="}"#);
+        assert_eq!(result.action, "published");
+        assert_eq!(result.detail.unwrap()["artifact_hash"], "b3hash");
+
+        let (port, server) = serve_once("200 OK", r#"{"ok":true,"result":{"hash":"b3hash","size":4}}"#);
+        let error = tauri::async_runtime::block_on(execute(
+            &compute_fabric_client().unwrap(),
+            &format!("http://127.0.0.1:{port}"),
+            None,
+            action,
+        ))
+        .unwrap_err();
+        server.join().unwrap();
+        assert!(error.contains("not trusted"));
+    }
+
+    #[test]
+    fn finds_entities_of_wearable_devices_only() {
+        let devices = json!({
+            "wemo": [{"entity_id": "switch.plug"}],
+            "wearable": [
+                {"id": "w1", "entities": ["sensor.arp_accel_x", {"entity_id": "binary_sensor.arp_motion"}]},
+                {"id": "w2", "entity_id": "sensor.arp_accel_x"}
+            ]
+        });
+        assert_eq!(
+            wearable_entity_ids(&devices),
+            vec!["binary_sensor.arp_motion", "sensor.arp_accel_x"]
+        );
+        assert!(wearable_entity_ids(&json!({"wemo": []})).is_empty());
+    }
+
+    #[test]
+    fn lists_wearables_then_reads_their_home_states() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let replies = [
+            r#"{"ok":true,"result":{"wearable":[{"id":"w1","entities":["sensor.arp_accel_x"]}],"wemo":[]}}"#,
+            r#"{"ok":true,"result":[{"entity_id":"sensor.arp_accel_x","state":"0.98"}]}"#,
+        ];
+        let server = thread::spawn(move || {
+            let mut seen = Vec::new();
+            for reply in replies {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut request = Vec::new();
+                let mut chunk = [0_u8; 1024];
+                loop {
+                    let count = stream.read(&mut chunk).unwrap();
+                    request.extend_from_slice(&chunk[..count]);
+                    let text = String::from_utf8_lossy(&request).to_string();
+                    if let Some(end) = text.find("\r\n\r\n") {
+                        let length = text[..end]
+                            .to_ascii_lowercase()
+                            .lines()
+                            .find_map(|l| l.strip_prefix("content-length: ").map(|v| v.trim().parse::<usize>().unwrap()))
+                            .unwrap_or(0);
+                        if request.len() >= end + 4 + length {
+                            break;
+                        }
+                    }
+                }
+                seen.push(String::from_utf8_lossy(&request).to_string());
+                stream
+                    .write_all(
+                        format!(
+                            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}",
+                            reply.len()
+                        )
+                        .as_bytes(),
+                    )
+                    .unwrap();
+            }
+            seen
+        });
+        let out = tauri::async_runtime::block_on(fetch_wearables(
+            &compute_fabric_client().unwrap(),
+            &format!("http://127.0.0.1:{port}"),
+            None,
+        ))
+        .unwrap();
+        let seen = server.join().unwrap();
+        assert!(seen[0].to_ascii_lowercase().contains("post /api/v1/devices.list"));
+        assert!(seen[1].to_ascii_lowercase().contains("post /api/v1/home.states"));
+        assert!(seen[1].contains(r#"{"entity_id":["sensor.arp_accel_x"]}"#));
+        assert_eq!(out["devices"][0]["id"], "w1");
+        assert_eq!(out["states"][0]["state"], "0.98");
     }
 }

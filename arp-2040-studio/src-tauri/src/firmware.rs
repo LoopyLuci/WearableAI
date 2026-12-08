@@ -71,6 +71,11 @@ pub struct FirmwareImage {
     pub meta: ImageMeta,
 }
 
+/// The bundled firmware image bytes with their manifest (sha256, size, version).
+pub fn bundled_image() -> (&'static [u8], BundledManifest) {
+    (BUNDLED_BIN, bundled_manifest())
+}
+
 pub fn bundled_manifest() -> BundledManifest {
     serde_json::from_str(BUNDLED_MANIFEST).expect("valid bundled firmware manifest")
 }
