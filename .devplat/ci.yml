@@ -1,0 +1,101 @@
+# DevPlat pipeline mirroring .github/workflows/ci.yml and hardware.yml.
+# Runner pools (names are what the AutoRunners pools are called on the DevPlat server):
+#   wsl           Linux (WSL2) slots: python3 3.11+, pip, node 20, g++, a JDK 17 and PlatformIO's prerequisites
+#   win           Windows slots: python 3.11+, node 20, a Rust toolchain
+#   wearable-hw   the slot with a Nano RP2040 Connect attached
+# Each step is one command (its exit code decides the step); Linux steps run in sh, Windows steps in PowerShell.
+on: [push, pull_request, manual]
+jobs:
+  test-dashboard:
+    runner: pool:wsl
+    branches: ["main"]
+    steps:
+      - name: Install
+        run: cd arduino-dashboard && python3 -m pip install -r requirements.txt
+      - name: Tests
+        run: cd arduino-dashboard && python3 -m pytest tests/ -q
+
+  test-mcp-toolkit:
+    runner: pool:wsl
+    branches: ["main"]
+    steps:
+      - name: Install
+        run: cd arduino-mcp-toolkit && python3 -m pip install -e ".[dev]"
+      - name: Tests
+        run: cd arduino-mcp-toolkit && python3 -m pytest tests/ -q
+
+  test-mcp-toolkit-windows:
+    runner: pool:win
+    branches: ["main"]
+    steps:
+      - name: Install
+        run: Set-Location arduino-mcp-toolkit; python -m pip install -e ".[dev]"
+      - name: Tests
+        run: Set-Location arduino-mcp-toolkit; python -m pytest tests/ -q
+
+  build-studio:
+    runner: pool:win
+    branches: ["main"]
+    steps:
+      - name: Install
+        run: npm --prefix arp-2040-studio ci
+      - name: Build
+        run: npm --prefix arp-2040-studio run build
+      - name: Rust tests
+        run: cargo test --manifest-path arp-2040-studio/src-tauri/Cargo.toml
+
+  build-firmware:
+    runner: pool:wsl
+    branches: ["main"]
+    steps:
+      - name: Install PlatformIO
+        run: python3 -m pip install platformio
+      - name: Build
+        run: cd arp-2040/firmware && python3 -m platformio run -e nanorp2040connect
+
+  test-arp2040-unit:
+    runner: pool:wsl
+    branches: ["main"]
+    steps:
+      - name: Install
+        run: cd arp-2040 && python3 -m pip install -r host-tools/requirements.txt pytest pytest-asyncio
+      - name: Unit tests
+        run: cd arp-2040 && python3 -m pytest tests/unit -q
+      - name: Command protocol host tests (g++)
+        run: cd arp-2040 && python3 tests/host/run_host_tests.py
+
+  test-arp2040-integration:
+    runner: pool:wsl
+    branches: ["main"]
+    steps:
+      - name: Install
+        run: cd arp-2040 && python3 -m pip install -r host-tools/requirements.txt pytest pytest-asyncio
+      - name: Integration tests
+        run: cd arp-2040 && python3 -m pytest tests/integration -q
+
+  android-wearables:
+    runner: pool:wsl
+    branches: ["main"]
+    steps:
+      - name: Unit tests, lint and debug APK
+        run: cd wearables-android && chmod +x gradlew && ./gradlew --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+    artifacts: ["wearables-android/app/build/reports", "wearables-android/app/build/test-results"]
+
+  # hardware.yml: on the pool with the board attached (a Windows slot). With no board the job reports that and passes.
+  hardware-test:
+    runner: pool:wearable-hw
+    branches: ["main"]
+    timeout_minutes: 20
+    artifacts: ["arp-2040/validation-report.json"]
+    steps:
+      - name: Install
+        run: Set-Location arp-2040; python -m pip install -r host-tools/requirements.txt pyserial
+      - name: Find the board and validate the command channel (no physical action)
+        run: |
+          Set-Location arp-2040
+          $port = python scripts/find_board.py | Select-Object -First 1
+          if ($LASTEXITCODE -ne 0 -or -not $port) {
+            Write-Output "No Nano RP2040 Connect (2341:005E) found on this runner; hardware steps skipped."
+            exit 0
+          }
+          python tests/hardware/validate_command_channel.py --port $port --report validation-report.json
