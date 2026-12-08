@@ -77,11 +77,11 @@ arduino-mcp detect
 | **Testing** | `run_tests`, `validate_sketch` | Upload/run tests, static analysis |
 | **Knowledge** | `search_libraries`, `library_info`, `learn` | Library search, API docs, tutorials |
 | **ML** | `train_model`, `convert_model`, `build_control_graph`, `push_script` | TinyML training, model conversion, control graphs, bytecode |
-| **Mesh** | `mesh_status`, `mesh_add_peer`, `federated_update` | BLE/Wi-Fi hybrid mesh, federated learning |
-| **OTA** | `ota_update`, `rollback` | Atomic OTA with CRC verification |
+| **Mesh** | `mesh_status`, `mesh_add_peer`, `federated_update` | Not implemented on firmware 0.4.x: returns `status: "unsupported"` |
+| **OTA** | `ota_update`, `rollback` | Not implemented on firmware 0.4.x: returns `status: "unsupported"` |
 | **Debug** | `memory_report`, `task_list`, `crash_journal`, `watch` | Memory, tasks, crash dumps, live variable watching |
 | **Power** | `power_profile`, `battery_status` | Power management, battery monitoring |
-| **Security** | `crypto_status`, `sign_firmware` | ATECC608A status, firmware signing |
+| **Security** | `crypto_status`, `sign_firmware` | `crypto_status` returns `status: "unsupported"` (no secure element on this firmware); `sign_firmware` is a dry-run description |
 | **Agentic** | `agent_status`, `agent_restart`, `self_test` | Agent lifecycle, autonomous self-repair |
 
 ## Resources

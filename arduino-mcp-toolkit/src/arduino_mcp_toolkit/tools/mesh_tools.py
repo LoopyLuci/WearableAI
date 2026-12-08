@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 from arduino_mcp_toolkit.tools import tool
+from arduino_mcp_toolkit.utils import unsupported_result
 
 logger = logging.getLogger("arduino-mcp")
 
@@ -21,15 +22,8 @@ logger = logging.getLogger("arduino-mcp")
     },
 )
 async def mesh_status(args: dict) -> str:
-    lines = ["Mesh network status:"]
-    lines.append("  Topology: Hybrid BLE/Wi-Fi")
-    lines.append("  Role: Gateway root (phone/desktop)")
-    lines.append("  Peers: 0 connected")
-    lines.append("  Hops: 0")
-    lines.append("  Link quality: —")
-    lines.append("")
-    lines.append("(Connect to device for live status)")
-    return "\n".join(lines)
+    return unsupported_result("arduino.mesh_status", "Mesh networking")
+
 
 
 @tool(
@@ -46,15 +40,8 @@ async def mesh_status(args: dict) -> str:
     },
 )
 async def mesh_add_peer(args: dict) -> str:
-    peer = args["peer_address"]
-    transport = args.get("transport", "auto")
-    lines = [f"Adding peer: {peer} (transport: {transport})"]
-    lines.append("  1. Resolve peer address")
-    lines.append("  2. Establish BLE link or Wi-Fi SoftAP association")
-    lines.append("  3. Authenticate with ECDSA challenge-response")
-    lines.append("  4. Add to routing table")
-    lines.append("  5. Start keep-alive heartbeat")
-    return "\n".join(lines)
+    return unsupported_result("arduino.mesh_add_peer", "Mesh networking")
+
 
 
 @tool(
@@ -72,18 +59,4 @@ async def mesh_add_peer(args: dict) -> str:
     },
 )
 async def federated_update(args: dict) -> str:
-    model_id = args["model_id"]
-    round_id = args["round_id"]
-    min_peers = args.get("min_peers", 2)
-    lines = [f"Federated learning round: {round_id}"]
-    lines.append(f"  Model: 0x{model_id:04X}")
-    lines.append(f"  Min peers: {min_peers}")
-    lines.append("")
-    lines.append("Steps:")
-    lines.append("  1. Broadcast MODEL_DELTA_REQUEST to mesh peers")
-    lines.append("  2. Collect encrypted weight deltas")
-    lines.append("  3. Aggregate on phone/desktop gateway")
-    lines.append("  4. Validate accuracy on holdout set")
-    lines.append("  5. Push MODEL_PUSH with improved model")
-    lines.append("  6. Device shadow-tests and promotes if accuracy gains > 5%")
-    return "\n".join(lines)
+    return unsupported_result("arduino.federated_update", "Federated learning")

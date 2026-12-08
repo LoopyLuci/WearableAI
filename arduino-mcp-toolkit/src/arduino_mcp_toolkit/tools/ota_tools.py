@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 from arduino_mcp_toolkit.tools import tool
+from arduino_mcp_toolkit.utils import unsupported_result
 
 logger = logging.getLogger("arduino-mcp")
 
@@ -25,15 +26,8 @@ logger = logging.getLogger("arduino-mcp")
     },
 )
 async def ota_update(args: dict) -> str:
-    lines = ["Atomic OTA firmware update:"]
-    lines.append("  1. Download binary (or use local file)")
-    lines.append("  2. Validate CRC32 and signature")
-    lines.append("  3. Write to staging partition (QSPI)")
-    lines.append("  4. Verify staging partition integrity")
-    lines.append("  5. Atomic promotion: staging → active (single QSPI page program)")
-    lines.append("  6. Reboot")
-    lines.append("  7. Device verifies new firmware, triggers rollback if invalid")
-    return "\n".join(lines)
+    return unsupported_result("arduino.ota_update", "OTA firmware update")
+
 
 
 @tool(
@@ -49,11 +43,4 @@ async def ota_update(args: dict) -> str:
     },
 )
 async def rollback(args: dict) -> str:
-    steps = args.get("steps", 1)
-    lines = [f"Rolling back {steps} version(s):"]
-    lines.append("  1. Read rollback journal from QSPI")
-    lines.append("  2. Identify previous valid firmware")
-    lines.append("  3. Restore previous version to active partition")
-    lines.append("  4. Reboot")
-    lines.append("  5. Verify boot succeeds")
-    return "\n".join(lines)
+    return unsupported_result("arduino.rollback", "Firmware rollback")

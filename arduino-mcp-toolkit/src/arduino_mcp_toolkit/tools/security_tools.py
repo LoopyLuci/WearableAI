@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 from arduino_mcp_toolkit.tools import tool
+from arduino_mcp_toolkit.utils import unsupported_result
 
 logger = logging.getLogger("arduino-mcp")
 
@@ -21,16 +22,8 @@ logger = logging.getLogger("arduino-mcp")
     },
 )
 async def crypto_status(args: dict) -> str:
-    lines = ["Crypto subsystem status:"]
-    lines.append("  ATECC608A: Detected")
-    lines.append("  Secure boot: Enabled")
-    lines.append("  Public key fingerprint: SHA256:abcd1234...")
-    lines.append("  Firmware signature: Valid")
-    lines.append("  TLS: mbedTLS 1.3")
-    lines.append("  BLE: LE Secure Connections")
-    lines.append("")
-    lines.append("(Connect to device for live status)")
-    return "\n".join(lines)
+    return unsupported_result("arduino.crypto_status", "Crypto subsystem status (ATECC608A, secure boot)")
+
 
 
 @tool(

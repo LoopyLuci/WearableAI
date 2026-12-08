@@ -1,6 +1,7 @@
 """
 Tests for arduino_mcp_toolkit
 """
+import json
 import pytest
 import sys
 import os
@@ -252,7 +253,24 @@ async def test_memory_report_handler():
 async def test_ota_update_handler():
     from arduino_mcp_toolkit.tools.ota_tools import ota_update
     result = await ota_update({})
-    assert "Atomic OTA" in result
+    assert json.loads(result)["status"] == "unsupported"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name,args", [
+    ("arduino.crypto_status", {}),
+    ("arduino.ota_update", {}),
+    ("arduino.rollback", {}),
+    ("arduino.federated_update", {"model_id": 1, "round_id": "r1"}),
+    ("arduino.mesh_status", {}),
+    ("arduino.mesh_add_peer", {"peer_address": "aa:bb"}),
+])
+async def test_unimplemented_tools_report_unsupported(name, args):
+    handler = TOOL_HANDLERS[name]
+    data = json.loads(await handler(args))
+    assert data["status"] == "unsupported"
+    assert data["tool"] == name
+    assert "not implemented" in data["message"]
 
 
 # ──────────────────────────────────────────────────────────────────────────────

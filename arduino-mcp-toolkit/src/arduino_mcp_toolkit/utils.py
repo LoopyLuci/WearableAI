@@ -12,6 +12,25 @@ logger = logging.getLogger("arduino-mcp")
 _config_cache: dict | None = None
 
 
+def unsupported_result(tool_name: str, feature: str) -> str:
+    """Structured answer for tools whose feature does not exist on the firmware.
+
+    Returned as JSON text so callers can branch on ``status == "unsupported"``
+    instead of reading invented device state.
+    """
+    import json
+
+    return json.dumps(
+        {
+            "status": "unsupported",
+            "tool": tool_name,
+            "feature": feature,
+            "message": f"{feature} is not implemented on this firmware (arp-2040 0.4.x); no device was contacted.",
+        },
+        indent=2,
+    )
+
+
 def get_config(config_path: str | None = None) -> dict:
     """Load configuration from YAML file with defaults."""
     global _config_cache
