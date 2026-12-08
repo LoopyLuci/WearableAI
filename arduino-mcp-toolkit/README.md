@@ -4,7 +4,7 @@
 [![MCP](https://img.shields.io/badge/MCP-1.0-green)](https://modelcontextprotocol.io)
 [![License](https://img.shields.io/badge/license-GPL--3.0-orange)](LICENSE)
 
-**35 MCP tools. 14 resources. 1 toolkit. 100-year modularity.**
+**37 MCP tools. 14 resources. 1 toolkit. 100-year modularity.**
 
 The Agentic Arduino MCP Toolkit gives Hermes Agent (or any MCP client) complete control over Arduino hardware — from auto-detection and compilation to TinyML training, mesh networking, atomic OTA, self-modifying code, and full FreeRTOS introspection. Built for the **Arduino Nano RP2040 Connect**, but architected to outlive any single board.
 
@@ -52,7 +52,7 @@ arduino-mcp detect
 │  └──────┬──────┘ └──────┬──────┘ └──────┬──────┘               │
 │         │                │                │                      │
 │  ┌──────▼─────────────────▼────────────────▼──────┐             │
-│  │             35 MCP Tool Handlers                 │             │
+│  │             37 MCP Tool Handlers                 │             │
 │  │  detect | compile | flash | generate | mesh |   │             │
 │  │  train_model | ota | debug | agent | security    │             │
 │  └──────────────────────────────────────────────────┘             │
@@ -134,4 +134,4 @@ GPL-3.0 with explicit patent grant. See LICENSE.
 
 ---
 
-**Status:** Production foundation. 35 tools, 14 resources, full test suite. Ready for Phase 1 implementation.
+**Status:** Production foundation. 37 tools, 14 resources, full test suite. Ready for Phase 1 implementation.

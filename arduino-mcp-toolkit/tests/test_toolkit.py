@@ -51,7 +51,7 @@ def test_all_handlers_have_specs():
 
 def test_tool_count():
     """We expect at least 35 tools."""
-    assert len(TOOL_SPECS) >= 35, f"Expected >= 35 tools, got {len(TOOL_SPECS)}"
+    assert len(TOOL_SPECS) == 37, f"Expected 37 tools (README claims 37), got {len(TOOL_SPECS)}"
     print(f"✓ Tool count: {len(TOOL_SPECS)}")
 
 
