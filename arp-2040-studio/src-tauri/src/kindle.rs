@@ -306,7 +306,7 @@ pub fn kindle_find_apks(project_path: Option<String>) -> Vec<ApkCandidate> {
             }
         })
         .collect();
-    list.sort_by(|a, b| b.modified_ms.cmp(&a.modified_ms));
+    list.sort_by_key(|e| std::cmp::Reverse(e.modified_ms));
     list
 }
 

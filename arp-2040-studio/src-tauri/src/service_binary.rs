@@ -110,17 +110,14 @@ pub fn inspect_binary(path: &Path, label: &str) -> BinaryInfo {
     if !exists {
         return info;
     }
-    match std::fs::read(path) {
-        Ok(bytes) => {
-            info.size = bytes.len() as u64;
-            info.sha256 = Some(tools::sha256_hex(&bytes));
-            info.is_pe = is_pe(&bytes);
-            info.has_control_hub = has_control_hub(&bytes);
-            if let Ok(meta) = std::fs::metadata(path) {
-                info.modified_ms = file_modified_ms(&meta);
-            }
+    if let Ok(bytes) = std::fs::read(path) {
+        info.size = bytes.len() as u64;
+        info.sha256 = Some(tools::sha256_hex(&bytes));
+        info.is_pe = is_pe(&bytes);
+        info.has_control_hub = has_control_hub(&bytes);
+        if let Ok(meta) = std::fs::metadata(path) {
+            info.modified_ms = file_modified_ms(&meta);
         }
-        Err(_) => {}
     }
     info
 }

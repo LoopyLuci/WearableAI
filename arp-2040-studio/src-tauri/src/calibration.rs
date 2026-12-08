@@ -422,12 +422,13 @@ pub fn solve_six_position(captures: &[FaceCapture]) -> Result<SixPositionResult,
         max_error_before_g: max_before,
         max_error_after_g: max_after,
     };
-    let mut check = Calibration::default();
-    check.accel_bias = bias;
-    check.accel_scale = scale;
-    check
-        .validate()
-        .map_err(|e| format!("The result is outside the sensor's plausible range: {e}"))?;
+    Calibration {
+        accel_bias: bias,
+        accel_scale: scale,
+        ..Calibration::default()
+    }
+    .validate()
+    .map_err(|e| format!("The result is outside the sensor's plausible range: {e}"))?;
     Ok(result)
 }
 
@@ -720,7 +721,7 @@ pub fn list_profiles_in(dir: &Path) -> Vec<CalibrationProfile> {
         .filter_map(|e| std::fs::read_to_string(e.path()).ok())
         .filter_map(|t| CalibrationProfile::parse(&t).ok())
         .collect();
-    out.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    out.sort_by_key(|p| p.name.to_lowercase());
     out
 }
 
@@ -975,11 +976,13 @@ mod tests {
 
     #[test]
     fn telemetry_inverts_to_raw_readings() {
-        let mut cal = Calibration::default();
-        cal.accel_bias = [0.02, -0.01, 0.03];
-        cal.accel_scale = [1.01, 0.99, 1.02];
-        cal.gyro_bias = [0.5, -1.0, 0.25];
-        cal.mount = "-y+x+z".into();
+        let cal = Calibration {
+            accel_bias: [0.02, -0.01, 0.03],
+            accel_scale: [1.01, 0.99, 1.02],
+            gyro_bias: [0.5, -1.0, 0.25],
+            mount: "-y+x+z".into(),
+            ..Calibration::default()
+        };
         let raw = [0.3, -0.4, 0.9];
         let board = [0, 1, 2].map(|i| (raw[i] - cal.accel_bias[i]) * cal.accel_scale[i]);
         let body = Mount::parse(&cal.mount).unwrap().apply(board);
@@ -1081,8 +1084,10 @@ mod tests {
 
     #[test]
     fn analysis_detects_stillness_and_face() {
-        let mut cal = Calibration::default();
-        cal.mount = "-y+x+z".into();
+        let cal = Calibration {
+            mount: "-y+x+z".into(),
+            ..Calibration::default()
+        };
         // Board lying on its +X face up: raw (1,0,0); body = mount(board) = (0, 1, 0).
         let samples: Vec<[f64; 6]> = (0..40)
             .map(|i| {
