@@ -1,8 +1,9 @@
-"""Hardware validation of the ARP-2040 command channel v1 on a real Nano RP2040 Connect (firmware 0.2.0).
+"""Hardware validation of the ARP-2040 command channel v1 on a real Nano RP2040 Connect (firmware 0.2.x to 0.4.x).
 
-Firmware 0.3.0 and later confirm pairing in Studio by default; validate them with Studio's Validation
-panel (arp-2040-studio/src-tauri/src/validation.rs), which runs the full suite including pairing.
-This script checks the 0.2.0 face-down behaviour and refuses to run against other versions.
+Firmware 0.3.0 and later confirm pairing in Studio by default (`confirm_mode:"host"`), and 0.2.x required the
+face-down gesture. The script reads `confirm_mode` from `info` and checks whichever applies; on 0.4.x it also
+checks `cal_get`. Studio's Validation panel (arp-2040-studio/src-tauri/src/validation.rs) remains the fuller suite.
+It refuses to run against other firmware versions.
 
 Run with the board attached and nothing else holding the serial port (close Studio):
 
@@ -93,6 +94,27 @@ class Board:
         return False
 
 
+SUPPORTED_FIRMWARE_PREFIXES = ("0.2.", "0.3.", "0.4.")
+
+
+def firmware_supported(version) -> bool:
+    return isinstance(version, str) and version.startswith(SUPPORTED_FIRMWARE_PREFIXES)
+
+
+def firmware_minor(version) -> tuple:
+    """(major, minor) of a "x.y.z" firmware string, or (0, 0) if unparseable."""
+    try:
+        major, minor = version.split(".")[:2]
+        return int(major), int(minor)
+    except (AttributeError, ValueError):
+        return (0, 0)
+
+
+def gesture_confirm(info_result: dict) -> bool:
+    """True when pairing needs the face-down gesture (0.2.x always; 0.3+ only in strict mode)."""
+    return info_result.get("confirm_mode", "face_down") == "face_down"
+
+
 results: list[tuple[str, bool, str]] = []
 
 
@@ -130,8 +152,8 @@ def phase_a(b: Board) -> None:
     check("ping", r.get("ok") is True and isinstance(r.get("result", {}).get("uptime_ms"), int), str(r.get("result")))
     info = b.command("info")
     res = info.get("result", {})
-    check("info: firmware 0.2.0, commands 1, rng ok, radios disabled, RAM-only pairings, 0 paired",
-          info.get("ok") is True and res.get("firmware") == "0.2.0" and res.get("commands") == 1 and res.get("rng") == "ok"
+    check("info: firmware 0.2.x-0.4.x, commands 1, rng ok, radios disabled, RAM-only pairings, 0 paired",
+          info.get("ok") is True and firmware_supported(res.get("firmware")) and res.get("commands") == 1 and res.get("rng") == "ok"
           and res.get("radios") == "disabled" and res.get("pairing_persistence") == "ram" and res.get("paired_hosts") == 0
           and len(res.get("device_pub", "")) == 64, json.dumps({k: res.get(k) for k in ("firmware", "rng", "radios", "paired_hosts")}))
     st = b.command("status")
@@ -179,15 +201,19 @@ def phase_a(b: Board) -> None:
     check("pair_begin on hardware: device public key matches info", pb.get("ok") is True and device_pub.hex() == res.get("device_pub"))
     check("pair_begin on hardware: 6-digit comparison code equals the host-side X25519/BLAKE2b result",
           pres.get("code") == cp.comparison_code(host_pub, device_pub), f"device={pres.get('code')} host={cp.comparison_code(host_pub, device_pub)}")
-    check("pair_begin asks for the face-down gesture", pres.get("confirm") == "face_down" and pres.get("hold_ms") == 1500)
+    expected_confirm = "face_down" if gesture_confirm(res) else "host"
+    check(f"pair_begin asks for the {expected_confirm} confirmation",
+          pres.get("confirm") == expected_confirm and (expected_confirm == "host" or pres.get("hold_ms") == 1500))
     st = b.command("status")
     check("status shows a pairing pending", st.get("result", {}).get("pairing_pending") is True)
     shared = cp.shared_secret(host_priv, device_pub)
     key = cp.derive_key(shared, host_pub, device_pub)
     pair_nonce = bytes.fromhex(pres.get("pair_nonce", "00"))
-    r = b.command("pair_confirm", None, key=key, host_pub=host_pub, nonce=pair_nonce)
-    check("pair_confirm with a correct MAC but no gesture is refused (confirm_required, NOT_READY -1)",
-          err(r) == (False, "confirm_required", -1), str(err(r)))
+    if gesture_confirm(res):
+        r = b.command("pair_confirm", None, key=key, host_pub=host_pub, nonce=pair_nonce)
+        check("pair_confirm with a correct MAC but no gesture is refused (confirm_required, NOT_READY -1)",
+              err(r) == (False, "confirm_required", -1), str(err(r)))
+    # In host-confirm mode a correct pair_confirm would really pair, so Phase A never sends one.
     r2 = b.command("pair_begin", {"host_pub": host_pub.hex()})
     check("second pair_begin while pending is busy (-6)", err(r2) == (False, "busy", -6), str(err(r2)))
     r = b.command("pair_cancel")
@@ -208,6 +234,11 @@ def phase_a(b: Board) -> None:
     check("telemetry has no gaps and every line parses while 40 commands interleave", stats["gaps"] == 0 and not b.bad and stats["count"] > 40, f"{stats} bad={len(b.bad)}")
     info2 = b.command("info")["result"]
     check("device identity is unchanged and nothing got paired", info2.get("device_pub") == res.get("device_pub") and info2.get("paired_hosts") == 0)
+    if firmware_minor(res.get("firmware")) >= (0, 4):
+        cal = b.command("cal_get")
+        cres = cal.get("result", {})
+        check("cal_get (0.4.x) returns the calibration with rev, mount and default flag",
+              cal.get("ok") is True and "rev" in cres and isinstance(cres.get("mount"), str) and "default" in cres, json.dumps(cres)[:200])
     st = b.command("status")["result"]
     check("rejection counters advanced and the stream is still 20 Hz", st.get("commands_rejected", 0) >= 10 and st.get("stream") is True and st.get("rate_hz") == 20, json.dumps(st))
 
@@ -222,12 +253,13 @@ def phase_b(b: Board, do_reset: bool) -> None:
         return
     device_pub = bytes.fromhex(pres["device_pub"])
     print(f"\n>>> Pairing code (device): {pres['code']}   host-side: {cp.comparison_code(host_pub, device_pub)}")
-    print(">>> NOW hold the board flat and FACE DOWN for 2 seconds (you have 60 s)...", flush=True)
-    confirmed = b.wait_event("pair_confirmed", 60)
-    if not check("pair_confirmed event after the face-down hold", confirmed):
-        b.command("pair_cancel")
-        return
-    print(">>> Gesture received. You may put the board down.")
+    if gesture_confirm(b.command("info").get("result", {})):
+        print(">>> NOW hold the board flat and FACE DOWN for 2 seconds (you have 60 s)...", flush=True)
+        confirmed = b.wait_event("pair_confirmed", 60)
+        if not check("pair_confirmed event after the face-down hold", confirmed):
+            b.command("pair_cancel")
+            return
+        print(">>> Gesture received. You may put the board down.")
     key = cp.derive_key(cp.shared_secret(host_priv, device_pub), host_pub, device_pub)
     r = b.command("pair_confirm", None, key=key, host_pub=host_pub, nonce=bytes.fromhex(pres["pair_nonce"]))
     check("pair_confirm stores the pairing", r.get("ok") is True and r["result"].get("paired") is True, str(err(r)))
@@ -267,7 +299,9 @@ def phase_b(b: Board, do_reset: bool) -> None:
     n = bytes.fromhex(b.command("challenge")["result"]["nonce"])
     r = b.command("set_stream", {"enabled": True, "rate_hz": 20}, key=key, host_pub=host_pub, nonce=n)
     check("after unpair, set_stream is rejected again (not_paired)", err(r) == (False, "not_paired", -1), str(err(r)))
-    if do_reset:
+    if do_reset and not gesture_confirm(b.command("info").get("result", {})):
+        print("reset_pairings gesture test skipped: the board confirms in the host (Studio validates that path).")
+    elif do_reset:
         print(">>> reset_pairings: after the next prompt, hold FACE DOWN for 6 seconds.")
         before = b.command("info")["result"]["device_pub"]
         r = b.command("reset_pairings")
@@ -288,9 +322,9 @@ def main() -> int:
     args = ap.parse_args()
     board = Board(args.port)
     version = (board.command("info").get("result") or {}).get("firmware")
-    if version != "0.2.0":
+    if not firmware_supported(version):
         board.ser.close()
-        print(f"The board runs firmware {version}; this script validates 0.2.0 only. Use Studio's Validation panel.")
+        print(f"The board runs firmware {version}; this script validates 0.2.x to 0.4.x only. Use Studio's Validation panel.")
         return 2
     try:
         phase_a(board)
