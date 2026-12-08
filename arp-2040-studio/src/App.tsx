@@ -1,5 +1,6 @@
 import { useEffect, useState, useRef, useCallback } from 'react';
 import { invoke as tauriInvoke, isTauri } from '@tauri-apps/api/core';
+import { getCurrent, onOpenUrl } from '@tauri-apps/plugin-deep-link';
 import { ComputeFabricJobs } from './ComputeFabricJobs';
 import { ComputeFabricWearables } from './ComputeFabricWearables';
 import { TransferDaemonPanel } from './TransferDaemonPanel';
@@ -45,6 +46,19 @@ const TABS: Array<[Tab, string]> = [
   ['doctor', 'Doctor'],
   ['settings', 'Settings'],
 ];
+/** The screen named by a wearableai://open/<screen> link; unknown screens fall back to the home tab. */
+function tabFromDeepLink(url: string): Tab | null {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== 'wearableai:' || parsed.hostname.toLowerCase() !== 'open') return null;
+  const screen = parsed.pathname.replace(/^\/+|\/+$/g, '').split('/')[0]?.toLowerCase() ?? '';
+  return TABS.find(([tab]) => tab === screen)?.[0] ?? 'devices';
+}
+
 const JOB_TABS: Tab[] = ['firmware', 'validation', 'calibration', 'services', 'kindle', 'doctor'];
 
 interface Device {
@@ -381,6 +395,32 @@ export default function App() {
   const [serialSuspended, setSerialSuspended] = useState('');
   const [autoConnect, setAutoConnect] = useState(() => localStorage.getItem('arp2040-auto-connect') !== 'false');
   const [visited, setVisited] = useState<Set<Tab>>(() => new Set<Tab>(['devices']));
+
+  useEffect(() => {
+    if (!isTauri()) return;
+    const open = (urls: string[] | null | undefined) => {
+      for (const url of urls ?? []) {
+        const next = tabFromDeepLink(url);
+        if (next) {
+          setTab(next);
+          return;
+        }
+      }
+    };
+    let unlisten: (() => void) | undefined;
+    let cancelled = false;
+    void getCurrent().then(open).catch(() => undefined);
+    void onOpenUrl(open)
+      .then((fn) => {
+        if (cancelled) fn();
+        else unlisten = fn;
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, []);
   const [serialError, setSerialError] = useState('');
   const [serialOutput, setSerialOutput] = useState('');
   const [serialReadPolls, setSerialReadPolls] = useState(0);
@@ -900,8 +940,9 @@ export default function App() {
             return;
           }
         }
-      } catch {
-        // The port may be held by another program; try again shortly.
+      } catch (error) {
+        // The port may be held (usually by a ComputeFabric node); say so once and try again shortly.
+        if (active && String(error).includes('held by ComputeFabric')) setSerialError(String(error));
       }
       if (active) timer = window.setTimeout(attempt, 2500);
     };
