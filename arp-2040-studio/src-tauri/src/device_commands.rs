@@ -20,8 +20,11 @@ pub const MAX_COMMAND_LINE: usize = 512;
 const PAIR_KEY_LABEL: &[u8] = b"arp2040-pair-v1";
 const PAIR_CODE_LABEL: &[u8] = b"arp2040-pair-code-v1";
 const CMD_MAC_LABEL: &[u8] = b"arp2040-cmd-v1\n";
-const IDENTITY_FILE: &str = "device-host-identity.json";
-const PAIRINGS_FILE: &str = "device-pairings.json";
+/// Sealed with the OS (DPAPI on Windows); the `.json` names are the old plaintext files, migrated on first read.
+const IDENTITY_FILE: &str = "device-host-identity.sealed";
+const PAIRINGS_FILE: &str = "device-pairings.sealed";
+const LEGACY_IDENTITY_FILE: &str = "device-host-identity.json";
+const LEGACY_PAIRINGS_FILE: &str = "device-pairings.json";
 /// Operations the UI may send without a pairing key. Everything else is signed here.
 const UNAUTHENTICATED_OPS: [&str; 7] = [
     "ping",
@@ -166,23 +169,10 @@ fn storage_dir(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(dir)
 }
 
-fn write_private_file(path: &Path, contents: &str) -> Result<(), String> {
-    let temp = path.with_extension("tmp");
-    std::fs::write(&temp, contents)
-        .map_err(|error| format!("Could not save {}: {error}", path.display()))?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(&temp, std::fs::Permissions::from_mode(0o600));
-    }
-    std::fs::rename(&temp, path)
-        .map_err(|error| format!("Could not save {}: {error}", path.display()))
-}
-
 fn load_or_create_identity(dir: &Path) -> Result<StaticSecret, String> {
     let path = dir.join(IDENTITY_FILE);
-    if let Ok(contents) = std::fs::read_to_string(&path) {
-        let file: IdentityFile = serde_json::from_str(&contents)
+    if let Some(bytes) = crate::secret_file::read_secret(&path, &dir.join(LEGACY_IDENTITY_FILE))? {
+        let file: IdentityFile = serde_json::from_slice(&bytes)
             .map_err(|error| format!("Studio device identity file is invalid: {error}"))?;
         return Ok(StaticSecret::from(from_hex::<32>(&file.private_key)?));
     }
@@ -193,22 +183,21 @@ fn load_or_create_identity(dir: &Path) -> Result<StaticSecret, String> {
         private_key: to_hex(&private),
     })
     .map_err(|error| error.to_string())?;
-    write_private_file(&path, &contents)?;
+    crate::secret_file::write_secret(&path, contents.as_bytes())?;
     Ok(StaticSecret::from(private))
 }
 
 fn load_store(dir: &Path) -> Result<PairingStore, String> {
-    match std::fs::read_to_string(dir.join(PAIRINGS_FILE)) {
-        Ok(contents) => serde_json::from_str(&contents)
+    match crate::secret_file::read_secret(&dir.join(PAIRINGS_FILE), &dir.join(LEGACY_PAIRINGS_FILE))? {
+        Some(bytes) => serde_json::from_slice(&bytes)
             .map_err(|error| format!("Studio device pairing file is invalid: {error}")),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(PairingStore::default()),
-        Err(error) => Err(format!("Could not read device pairings: {error}")),
+        None => Ok(PairingStore::default()),
     }
 }
 
 fn save_store(dir: &Path, store: &PairingStore) -> Result<(), String> {
     let contents = serde_json::to_string_pretty(store).map_err(|error| error.to_string())?;
-    write_private_file(&dir.join(PAIRINGS_FILE), &contents)
+    crate::secret_file::write_secret(&dir.join(PAIRINGS_FILE), contents.as_bytes())
 }
 
 fn stored_key(dir: &Path, device_pub: &str) -> Result<[u8; 32], String> {
@@ -554,6 +543,21 @@ mod tests {
         assert_eq!(load_store(&dir).unwrap(), store);
         assert_eq!(stored_key(&dir, &device).unwrap(), [0x22; 32]);
         assert!(stored_key(&dir, &"33".repeat(32)).is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn plaintext_identity_is_migrated_and_removed() {
+        let dir = std::env::temp_dir().join(format!("arp2040-migrate-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let hex = "07".repeat(32);
+        std::fs::write(dir.join(LEGACY_IDENTITY_FILE), format!(r#"{{"private_key":"{hex}"}}"#)).unwrap();
+        let secret = load_or_create_identity(&dir).unwrap();
+        assert_eq!(secret.to_bytes(), [7_u8; 32]);
+        assert!(!dir.join(LEGACY_IDENTITY_FILE).exists());
+        let sealed = std::fs::read(dir.join(IDENTITY_FILE)).unwrap();
+        assert!(!String::from_utf8_lossy(&sealed).contains(&hex));
+        assert_eq!(load_or_create_identity(&dir).unwrap().to_bytes(), [7_u8; 32]);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

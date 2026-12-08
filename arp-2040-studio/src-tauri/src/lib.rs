@@ -9,6 +9,7 @@ mod integrations;
 mod jobs;
 mod kindle;
 mod protocol;
+mod secret_file;
 mod serial;
 mod services;
 mod service_binary;
