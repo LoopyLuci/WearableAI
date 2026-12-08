@@ -1,0 +1,43 @@
+name: Hardware
+
+# Runs on the AutoRunners pool that has a Nano RP2040 Connect attached. Manual, or on push to main.
+# If no board is found the job reports that and skips the hardware steps (it does not fail).
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wearable-hardware
+  cancel-in-progress: false
+
+jobs:
+  hardware-test:
+    runs-on: [self-hosted, autorunners, wearable-hw]
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: arp-2040
+    steps:
+      - uses: actions/checkout@v5
+      - run: pip install -r host-tools/requirements.txt pyserial
+      - name: Find the board
+        id: board
+        run: python scripts/find_board.py --github-output
+      - name: No board attached
+        if: steps.board.outputs.found != 'true'
+        run: echo "No Nano RP2040 Connect (2341:005E) found on this runner; hardware steps skipped."
+      - name: Command channel validation (no physical action)
+        if: steps.board.outputs.found == 'true'
+        run: python tests/hardware/validate_command_channel.py --port "${{ steps.board.outputs.port }}" --report validation-report.json
+      - name: Upload report
+        if: steps.board.outputs.found == 'true' && always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hardware-validation-report
+          path: arp-2040/validation-report.json
+          if-no-files-found: ignore
