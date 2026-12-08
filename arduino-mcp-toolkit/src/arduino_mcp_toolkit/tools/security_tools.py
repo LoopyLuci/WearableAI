@@ -40,16 +40,4 @@ async def crypto_status(args: dict) -> str:
     },
 )
 async def sign_firmware(args: dict) -> str:
-    binary_path = args["binary_path"]
-    output_path = args["output_path"]
-    key_slot = args.get("key_slot", 0)
-    lines = [f"Signing firmware: {binary_path}"]
-    lines.append(f"  Key slot: {key_slot}")
-    lines.append(f"  Output: {output_path}")
-    lines.append("  1. Compute SHA256 hash of firmware binary")
-    lines.append("  2. Sign hash with ATECC608A ECDSA P-256")
-    lines.append("  3. Append 64-byte signature to binary")
-    lines.append("  4. Write 4-byte magic + CRC at end of signed region")
-    lines.append("")
-    lines.append("(Connect to ATECC608A for live signing)")
-    return "\n".join(lines)
+    return unsupported_result("arduino.sign_firmware", "Firmware signing with a secure element")

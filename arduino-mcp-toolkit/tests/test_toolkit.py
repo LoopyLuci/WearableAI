@@ -259,6 +259,7 @@ async def test_ota_update_handler():
 @pytest.mark.asyncio
 @pytest.mark.parametrize("name,args", [
     ("arduino.crypto_status", {}),
+    ("arduino.sign_firmware", {"binary_path": "a.bin", "output_path": "b.bin"}),
     ("arduino.ota_update", {}),
     ("arduino.rollback", {}),
     ("arduino.federated_update", {"model_id": 1, "round_id": "r1"}),

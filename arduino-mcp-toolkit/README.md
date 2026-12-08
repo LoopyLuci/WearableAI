@@ -81,7 +81,7 @@ arduino-mcp detect
 | **OTA** | `ota_update`, `rollback` | Not implemented on firmware 0.4.x: returns `status: "unsupported"` |
 | **Debug** | `memory_report`, `task_list`, `crash_journal`, `watch` | Memory, tasks, crash dumps, live variable watching |
 | **Power** | `power_profile`, `battery_status` | Power management, battery monitoring |
-| **Security** | `crypto_status`, `sign_firmware` | `crypto_status` returns `status: "unsupported"` (no secure element on this firmware); `sign_firmware` is a dry-run description |
+| **Security** | `crypto_status`, `sign_firmware` | `crypto_status` returns `status: "unsupported"` (no secure element on this firmware); `sign_firmware` also returns `status: "unsupported"` |
 | **Agentic** | `agent_status`, `agent_restart`, `self_test` | Agent lifecycle, autonomous self-repair |
 
 ## Resources

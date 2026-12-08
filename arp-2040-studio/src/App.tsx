@@ -1,6 +1,7 @@
 import { useEffect, useState, useRef, useCallback } from 'react';
 import { invoke as tauriInvoke, isTauri } from '@tauri-apps/api/core';
 import { ComputeFabricJobs } from './ComputeFabricJobs';
+import { ComputeFabricWearables } from './ComputeFabricWearables';
 import { TransferDaemonPanel } from './TransferDaemonPanel';
 import { DeviceCommands, type EventRecord, type RespRecord } from './DeviceCommands';
 import { dispatchDeviceRecords } from './deviceChannel';
@@ -1710,6 +1711,9 @@ export default function App() {
                     enabled={tauriReady && !computeFabricLoading}
                     onChanged={() => void refreshComputeFabricStatus()}
                   />
+                )}
+                {computeFabricStatus && (
+                  <ComputeFabricWearables endpoint={computeFabricUrl.trim()} enabled={tauriReady && !computeFabricLoading} />
                 )}
                 <p style={{ color: '#aab6c8', fontSize: 12, marginBottom: 0 }}>
                   Status uses the read-only status, resources, and job-list operations. Job submit and cancel are typed,

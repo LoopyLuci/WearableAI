@@ -67,7 +67,7 @@ These are backend commands for now; a Studio screen for them is a follow-up.
 
 ## Tools and CI
 
-- The MCP toolkit's `crypto_status`, `ota_update`, `rollback`, `federated_update`, `mesh_status` and `mesh_add_peer`
+- The MCP toolkit's `crypto_status`, `sign_firmware`, `ota_update`, `rollback`, `federated_update`, `mesh_status` and `mesh_add_peer`
   return `{"status":"unsupported", ...}` ("not implemented on this firmware") instead of invented state. CF access
   from agents goes through the CF MCP, not a second client here.
 - The dashboard now requires an access token on every `/api` route and on `/ws` (generated on first start, kept in the user data folder, loopback-only as before). Studio seals its X25519 host identity and pairing keys with Windows DPAPI instead of plain JSON (old plaintext files are migrated and deleted).
