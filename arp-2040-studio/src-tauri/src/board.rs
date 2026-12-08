@@ -12,12 +12,17 @@ use std::time::{Duration, Instant};
 
 pub const ARDUINO_VID: u16 = 0x2341;
 pub const NANO_RP2040_PID: u16 = 0x005E;
+pub const SEEED_VID: u16 = 0x2886;
+pub const WIO_TERMINAL_PID: u16 = 0x802D;
 pub const BAUD: u32 = 921_600;
 
 /// The board's runtime (application) serial port, if one is attached.
 pub fn find_runtime_port() -> Option<String> {
     serialport::available_ports().ok()?.into_iter().find_map(|port| match port.port_type {
-        SerialPortType::UsbPort(usb) if usb.vid == ARDUINO_VID && usb.pid == NANO_RP2040_PID => {
+        SerialPortType::UsbPort(usb)
+            if (usb.vid == ARDUINO_VID && usb.pid == NANO_RP2040_PID)
+                || (usb.vid == SEEED_VID && usb.pid == WIO_TERMINAL_PID) =>
+        {
             Some(port.port_name)
         }
         _ => None,

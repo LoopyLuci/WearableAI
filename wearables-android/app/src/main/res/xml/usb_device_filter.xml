@@ -2,4 +2,6 @@
 <resources>
     <!-- Arduino Nano RP2040 Connect (VID 0x2341, PID 0x005E) running the arp2040 firmware. -->
     <usb-device vendor-id="9025" product-id="94" />
+    <!-- Seeed Wio Terminal (VID 0x2886, PID 0x802D) running the WearableAI Wio firmware. -->
+    <usb-device vendor-id="10374" product-id="32813" />
 </resources>

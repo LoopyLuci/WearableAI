@@ -98,7 +98,7 @@ pub fn list_tools() -> Value {
 
 fn supported_device_mode(vid: u16, pid: u16) -> Option<&'static str> {
     match (vid, pid) {
-        (0x2341, 0x005e) | (0x2e8a, 0x0005) => Some("runtime"),
+        (0x2341, 0x005e) | (0x2e8a, 0x0005) | (0x2886, 0x802d) => Some("runtime"),
         (0x2e8a, 0x000a) => Some("bootloader"),
         _ => None,
     }
@@ -422,6 +422,7 @@ mod tests {
     #[test]
     fn recognizes_nano_rp2040_connect_runtime_usb_id() {
         assert_eq!(supported_device_mode(0x2341, 0x005e), Some("runtime"));
+        assert_eq!(supported_device_mode(0x2886, 0x802d), Some("runtime"));
     }
 
     #[test]

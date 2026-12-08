@@ -30,7 +30,10 @@ constexpr size_t MAC_HEX_LEN = 64;
 constexpr char PAIR_KEY_LABEL[] = "arp2040-pair-v1";
 constexpr char PAIR_CODE_LABEL[] = "arp2040-pair-code-v1";
 constexpr char CMD_MAC_LABEL[] = "arp2040-cmd-v1\n";
-constexpr char FIRMWARE_VERSION[] = "0.4.0";
+#ifndef ARP_FIRMWARE_VERSION
+#define ARP_FIRMWARE_VERSION "0.4.0"
+#endif
+constexpr char FIRMWARE_VERSION[] = ARP_FIRMWARE_VERSION;
 constexpr char OPS_JSON[] =
     "[\"ping\",\"info\",\"status\",\"challenge\",\"set_stream\",\"pair_begin\","
     "\"pair_confirm\",\"pair_cancel\",\"unpair\",\"reset_pairings\",\"reset_confirm\","

@@ -5,12 +5,65 @@ on:
     branches: [ main ]
   pull_request:
     branches: [ main ]
+  schedule:
+    - cron: '0 8 * * *'  # nightly full run (3 AM ET)
+  workflow_dispatch:
 
 permissions:
   contents: read
+  pull-requests: read  # the changes job lists a pull request's files
 
+# A newer push to the same pull request cancels its older run. Runs on main are never cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# Pull requests run only the jobs whose files changed. Pushes to main, the nightly run and manual runs
+# always run every job. A change to this workflow file runs every job too. The `ci-ok` job at the end
+# always reports, so it can be made the one required check.
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      dashboard: ${{ github.event_name != 'pull_request' || steps.filter.outputs.dashboard == 'true' }}
+      mcp: ${{ github.event_name != 'pull_request' || steps.filter.outputs.mcp == 'true' }}
+      studio: ${{ github.event_name != 'pull_request' || steps.filter.outputs.studio == 'true' }}
+      firmware: ${{ github.event_name != 'pull_request' || steps.filter.outputs.firmware == 'true' }}
+      arp2040: ${{ github.event_name != 'pull_request' || steps.filter.outputs.arp2040 == 'true' }}
+      android: ${{ github.event_name != 'pull_request' || steps.filter.outputs.android == 'true' }}
+    steps:
+      - if: github.event_name == 'pull_request'
+        id: filter
+        uses: dorny/paths-filter@v3
+        with:
+          filters: |
+            workflow: &workflow
+              - '.github/workflows/ci.yml'
+            dashboard:
+              - *workflow
+              - 'arduino-dashboard/**'
+            mcp:
+              - *workflow
+              - 'arduino-mcp-toolkit/**'
+            studio:
+              - *workflow
+              - 'arp-2040-studio/**'
+              - 'arp-2040/firmware/**'
+              - 'arp-2040/tests/vectors/**'
+            firmware:
+              - *workflow
+              - 'arp-2040/firmware/**'
+            arp2040:
+              - *workflow
+              - 'arp-2040/**'
+            android:
+              - *workflow
+              - 'wearables-android/**'
+              - 'arp-2040/tests/vectors/**'
+
   test-dashboard:
+    needs: changes
+    if: needs.changes.outputs.dashboard == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -20,10 +73,14 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.11'
+          cache: pip
+          cache-dependency-path: arduino-dashboard/requirements.txt
       - run: pip install -r requirements.txt
       - run: pytest tests/ -q
 
   test-mcp-toolkit:
+    needs: changes
+    if: needs.changes.outputs.mcp == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -33,10 +90,14 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.11'
+          cache: pip
+          cache-dependency-path: arduino-mcp-toolkit/pyproject.toml
       - run: pip install -e ".[dev]"
       - run: pytest tests/ -q
 
   test-mcp-toolkit-windows:
+    needs: changes
+    if: needs.changes.outputs.mcp == 'true'
     runs-on: windows-latest
     defaults:
       run:
@@ -46,10 +107,14 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.11'
+          cache: pip
+          cache-dependency-path: arduino-mcp-toolkit/pyproject.toml
       - run: pip install -e ".[dev]"
       - run: pytest tests/ -q
 
   build-studio:
+    needs: changes
+    if: needs.changes.outputs.studio == 'true'
     runs-on: windows-latest
     defaults:
       run:
@@ -62,11 +127,18 @@ jobs:
           cache: npm
           cache-dependency-path: arp-2040-studio/package-lock.json
       - uses: dtolnay/rust-toolchain@stable
+      # Restores compiled dependencies. Only main saves a new cache, so pull requests never wait on a cache upload.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: arp-2040-studio/src-tauri
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: npm ci
       - run: npm run build
       - run: cargo test --manifest-path src-tauri/Cargo.toml
 
   build-firmware:
+    needs: changes
+    if: needs.changes.outputs.firmware == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -76,10 +148,20 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.11'
+          cache: pip
+          cache-dependency-path: .github/workflows/ci.yml
+      # The PlatformIO platform, toolchain and libraries (~1 GB download) are cached between runs.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: pio-${{ runner.os }}-${{ hashFiles('arp-2040/firmware/platformio.ini') }}
+          restore-keys: pio-${{ runner.os }}-
       - run: pip install platformio
       - run: pio run -e nanorp2040connect
 
   test-arp2040-unit:
+    needs: changes
+    if: needs.changes.outputs.arp2040 == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -89,6 +171,8 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.11'
+          cache: pip
+          cache-dependency-path: arp-2040/host-tools/requirements.txt
       - run: pip install -r host-tools/requirements.txt
       - run: pip install pytest pytest-asyncio
       - run: pytest tests/unit -q
@@ -96,6 +180,8 @@ jobs:
         run: python tests/host/run_host_tests.py
 
   test-arp2040-integration:
+    needs: changes
+    if: needs.changes.outputs.arp2040 == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -105,11 +191,15 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.11'
+          cache: pip
+          cache-dependency-path: arp-2040/host-tools/requirements.txt
       - run: pip install -r host-tools/requirements.txt
       - run: pip install pytest pytest-asyncio
       - run: pytest tests/integration -q
 
   android-wearables:
+    needs: changes
+    if: needs.changes.outputs.android == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -120,6 +210,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      # Caches Gradle dependencies and build outputs; pull requests read the cache, main writes it.
       - uses: gradle/actions/setup-gradle@v5
       - name: Unit tests, lint and debug APK
         run: |
@@ -133,3 +224,19 @@ jobs:
           path: |
             wearables-android/app/build/reports
             wearables-android/app/build/test-results
+
+  # Always reports. Fails if any job failed or was cancelled; jobs skipped because their files did not
+  # change count as passed.
+  ci-ok:
+    if: always()
+    needs: [changes, test-dashboard, test-mcp-toolkit, test-mcp-toolkit-windows, build-studio, build-firmware, test-arp2040-unit, test-arp2040-integration, android-wearables]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check job results
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "results: $RESULTS"
+          for r in $RESULTS; do
+            case "$r" in success|skipped) ;; *) echo "a job ended with: $r"; exit 1 ;; esac
+          done
