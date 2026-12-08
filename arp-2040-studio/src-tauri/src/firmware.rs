@@ -151,9 +151,13 @@ pub fn locate_firmware_project(hint: Option<&str>) -> Option<PathBuf> {
 
 pub fn source_version(project: &Path) -> Option<String> {
     let text = std::fs::read_to_string(project.join("src").join("transport").join("CommandProtocol.cpp")).ok()?;
-    let start = text.find("FIRMWARE_VERSION[] = \"")? + "FIRMWARE_VERSION[] = \"".len();
-    let end = text[start..].find('"')? + start;
-    Some(text[start..end].to_owned())
+    // The default lives in `#define ARP_FIRMWARE_VERSION "x.y.z"` (overridable per build); older sources held it in
+    // `FIRMWARE_VERSION[] = "x.y.z"` directly.
+    ["#define ARP_FIRMWARE_VERSION \"", "FIRMWARE_VERSION[] = \""].iter().find_map(|marker| {
+        let start = text.find(marker)? + marker.len();
+        let end = text[start..].find('"')? + start;
+        Some(text[start..end].to_owned())
+    })
 }
 
 fn bundled_path(app: &AppHandle) -> Result<PathBuf, String> {
