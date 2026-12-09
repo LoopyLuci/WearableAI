@@ -70,7 +70,7 @@ Keep these changes separate from future baseline fixes until their ownership and
 ### P2 — Product scope and long-term capabilities
 
 13. **The target is too broad for the current hardware evidence.** The Nano RP2040 Connect has no onboard camera and has constrained SRAM/flash; on-device language/vision workloads and unrestricted learning are not credible first milestones. Explicitly allocate compute between the RP2040, NINA, and paired host, and reject features that lack a resource budget and measurable value.
-14. **Overlapping control planes create maintenance cost.** Dashboard, MCP toolkit, legacy mobile/desktop directories, and ARP-2040 Studio overlap in build/flash/monitoring responsibilities. Choose one supported user control plane and one versioned device protocol; treat the others as clients of shared services or deprecate them.
+14. **Overlapping control planes create maintenance cost.** Dashboard, MCP toolkit, legacy mobile/desktop directories, and WearableAI Studio overlap in build/flash/monitoring responsibilities. Choose one supported user control plane and one versioned device protocol; treat the others as clients of shared services or deprecate them.
 15. **No measurable service/product acceptance criteria exist.** Add budgets for startup, sensor sampling, inference latency/accuracy, peak SRAM/flash, power, reconnect/recovery, update success/rollback, and data retention. Claims should be backed by reproducible measurements on named board/firmware/model versions.
 
 ## Recommended execution plan

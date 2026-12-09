@@ -1,5 +1,7 @@
 package com.luci.wearables.ui.screens
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,6 +14,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Bluetooth
 import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Info
@@ -31,9 +34,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.luci.wearables.AppContainer
+import com.luci.wearables.radio.BlePermissions
 import com.luci.wearables.service.LinkState
 import com.luci.wearables.ui.Destination
 import com.luci.wearables.ui.components.Banner
@@ -51,9 +56,17 @@ fun DeviceScreen(container: AppContainer, navigate: (Destination) -> Unit) {
     val telemetry by session.telemetry.collectAsStateWithLifecycle()
     val commands by session.commands.collectAsStateWithLifecycle()
     val events by session.events.collectAsStateWithLifecycle()
+    val viaBluetooth by session.viaBluetooth.collectAsStateWithLifecycle()
+    val bleBoards by session.bleBoards.collectAsStateWithLifecycle()
+    val scanning by session.bleScanning.collectAsStateWithLifecycle()
+    val bleMessage by session.bleMessage.collectAsStateWithLifecycle()
     val signals = LocalSignals.current
+    val context = LocalContext.current
+    val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+        if (result.isNotEmpty() && result.values.all { it }) session.scanBle() else session.reportBleMessage("Bluetooth access was refused, so the board can't be found. Allow it in Android's settings for Wearables.")
+    }
 
-    ScreenScaffold("Wearable", "Your ARP-2040 board over USB") {
+    ScreenScaffold("Wearable", "Your ARP-2040 board over USB or Bluetooth") {
         // Hero: connection
         Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = MaterialTheme.shapes.extraLarge) {
             Column(Modifier.fillMaxWidth().padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -66,7 +79,7 @@ fun DeviceScreen(container: AppContainer, navigate: (Destination) -> Unit) {
                             CircularProgressIndicator(Modifier.size(26.dp), strokeWidth = 3.dp)
                         } else {
                             Icon(
-                                if (link is LinkState.NoUsbHost || link is LinkState.NoDevice) Icons.Outlined.UsbOff else Icons.Outlined.Usb,
+                                if (viaBluetooth) Icons.Outlined.Bluetooth else if (link is LinkState.NoUsbHost || link is LinkState.NoDevice) Icons.Outlined.UsbOff else Icons.Outlined.Usb,
                                 null, tint = linkColor(link), modifier = Modifier.size(28.dp),
                             )
                         }
@@ -91,6 +104,37 @@ fun DeviceScreen(container: AppContainer, navigate: (Destination) -> Unit) {
                         else -> Unit
                     }
                 }
+            }
+        }
+
+        if (session.hasBluetoothLe && !viaBluetooth) {
+            SectionCard("Bluetooth", icon = Icons.Outlined.Bluetooth, subtitle = "Connect without a cable") {
+                Text(
+                    "The first Bluetooth connection is for pairing only: hold the board face down for about two seconds to open pairing, " +
+                        "connect here, then pair on the Board screen. After that every Bluetooth message is authenticated and encrypted with the pairing key. " +
+                        "The board shares one radio between Bluetooth and Wi-Fi, so it may take a few seconds to show up.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Button(
+                        onClick = { if (BlePermissions.granted(context)) session.scanBle() else permissions.launch(BlePermissions.required()) },
+                        enabled = !scanning && link !is LinkState.Connecting,
+                    ) { Text(if (scanning) "Looking…" else "Look for boards") }
+                    if (scanning) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                }
+                bleBoards.forEach { board ->
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.weight(1f)) {
+                            Text(board.name.ifBlank { "Wearable board" }, style = MaterialTheme.typography.bodyLarge)
+                            Text("${board.address} · ${board.rssi} dBm", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        OutlinedButton(onClick = { session.connectBle(board.address, board.name) }, enabled = link !is LinkState.Connecting) { Text("Connect") }
+                    }
+                }
+                if (!scanning && bleBoards.isEmpty() && bleMessage == null) {
+                    Text("Nothing found yet. The board must have firmware 0.5.0 or later with its radio on.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                bleMessage?.let { Banner(it, signals.warn, Icons.Outlined.WarningAmber) }
             }
         }
 

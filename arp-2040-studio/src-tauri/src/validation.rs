@@ -274,14 +274,15 @@ fn phase_a(s: &mut Suite, link: &mut BoardLink, expected_version: &str) -> Resul
         && res(&info, "firmware").as_str() == Some(expected_version)
         && res(&info, "commands").as_u64() == Some(1)
         && res(&info, "rng").as_str() == Some("ok")
-        && res(&info, "radios").as_str() == Some("disabled")
+        // 0.5.0 adds Bluetooth and Wi-Fi sessions that need a pairing; older images (and a board without a radio) say disabled.
+        && matches!(res(&info, "radios").as_str(), Some("disabled" | "ble+wifi"))
         && res(&info, "pairing_persistence").as_str() == Some("ram")
-        && res(&info, "pairing_transport").as_str() == Some("usb")
+        && matches!(res(&info, "pairing_transport").as_str(), Some("usb" | "usb+ble"))
         && res(&info, "device_pub")
             .as_str()
             .is_some_and(|p| p.len() == 64);
     s.check(
-        &format!("info: firmware {expected_version}, rng ok, radios disabled, RAM-only pairings, USB-only pairing"),
+        &format!("info: firmware {expected_version}, rng ok, radios off or paired-only, RAM-only pairings, USB or BLE pairing"),
         info_ok,
         format!(
             "firmware={} confirm_mode={} paired_hosts={}",
@@ -997,7 +998,7 @@ fn run_suite(
     let failed = suite.results.len() - passed;
     let report = json!({
         "suite": "arp2040 command channel hardware validation",
-        "runner": "ARP-2040 Studio",
+        "runner": "WearableAI Studio",
         "startedAtMs": started,
         "finishedAtMs": jobs::now_ms(),
         "port": port,

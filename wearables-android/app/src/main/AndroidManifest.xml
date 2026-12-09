@@ -4,12 +4,22 @@
 
     <!-- USB host is optional so the app still installs on devices without OTG; the Device screen explains what is missing. -->
     <uses-feature android:name="android.hardware.usb.host" android:required="false" />
+    <!-- Bluetooth LE is optional too: the board also works over USB. -->
+    <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
 
     <!-- Loopback HTTP to the ModelMistress Router on this device only (see res/xml/network_security_config.xml). -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <!-- Bluetooth LE to the board: scan and connect on Android 12+, the legacy permissions and location (scanning) before it. The scan is
+         for the board's own service UUID and never used to locate the user. -->
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" tools:targetApi="s" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
 
     <!-- Android 11+ package visibility: the two router apps this app may use. -->
     <queries>
@@ -48,6 +58,13 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- wearableai://open/<screen>[?device=<id>] from ComputeFabric apps and Studio. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="wearableai" android:host="open" />
             </intent-filter>
             <!-- Plugging in the board offers to open Wearables; "always" grants USB permission without another prompt. -->
             <intent-filter>

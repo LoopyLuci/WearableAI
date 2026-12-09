@@ -7,7 +7,7 @@ import kotlin.math.abs
 
 /**
  * The board's calibration profile (firmware 0.4.0, `cal_get` / `cal_set`), with the same members, defaults and ranges as the
- * firmware and ARP-2040 Studio. The board applies the sensor members (offsets, scales, gyro bias, mounting, low-pass filter,
+ * firmware and WearableAI Studio. The board applies the sensor members (offsets, scales, gyro bias, mounting, low-pass filter,
  * stream rate) to telemetry; the host members (angle zero, stride, height, speed correction) are stored on the board so
  * every host shares one profile, and applied here. See docs/CALIBRATION.md.
  */
@@ -107,7 +107,7 @@ data class BoardCalibration(val calibration: Calibration, val rev: Long, val isD
     }
 }
 
-/** A named profile file, shared with ARP-2040 Studio (format `arp2040-calibration`, version 1). */
+/** A named profile file, shared with WearableAI Studio (format `arp2040-calibration`, version 1). */
 data class CalibrationProfile(
     val name: String,
     val calibration: Calibration,

@@ -5,6 +5,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
 import android.os.Build
@@ -26,7 +27,15 @@ import com.luci.wearables.protocol.DeviceRecord
 import com.luci.wearables.protocol.DeviceStatus
 import com.luci.wearables.protocol.JsonlDecoder
 import com.luci.wearables.protocol.PendingPairing
+import com.luci.wearables.protocol.Hex
+import com.luci.wearables.protocol.PairingCrypto
 import com.luci.wearables.protocol.PendingReset
+import com.luci.wearables.radio.BleBoard
+import com.luci.wearables.radio.BleBoardLink
+import com.luci.wearables.radio.BleScanner
+import com.luci.wearables.radio.CloseReason
+import com.luci.wearables.radio.RadioChannel
+import com.luci.wearables.radio.SessionCredentials
 import com.luci.wearables.security.DevicePairingStore
 import com.luci.wearables.settings.WearableSettings
 import com.luci.wearables.usb.KnownDevices
@@ -87,9 +96,10 @@ data class CommandState(
 )
 
 /**
- * Owns the USB link, the decoder, the sample ring and the command client. Lives in the application container so the UI,
- * the foreground service and the routers all see one session. A single reader thread does all decoding; the UI gets
- * throttled [TelemetrySnapshot]s at the performance profile's frame rate, never one state change per sample.
+ * Owns the board link (USB, or Bluetooth LE with the same framed protocol, authenticated and encrypted once paired), the decoder,
+ * the sample ring and the command client. Lives in the application container so the UI, the foreground service and the routers all
+ * see one session. One reader (the USB thread, or the Bluetooth callbacks) does all decoding; the UI gets throttled
+ * [TelemetrySnapshot]s at the performance profile's frame rate, never one state change per sample.
  */
 class WearableSession(
     private val context: Context,
@@ -121,6 +131,27 @@ class WearableSession(
     /** The board's calibration (firmware 0.4.0+), or null when unknown or unsupported. */
     val calibration: StateFlow<BoardCalibration?> = _calibration.asStateFlow()
     @Volatile private var calibrationRefreshing = false
+
+    private val scanner = BleScanner(context)
+    private val _bleBoards = MutableStateFlow<List<BleBoard>>(emptyList())
+    /** Boards heard advertising the radio service in the last scan. */
+    val bleBoards: StateFlow<List<BleBoard>> = _bleBoards.asStateFlow()
+    private val _bleScanning = MutableStateFlow(false)
+    val bleScanning: StateFlow<Boolean> = _bleScanning.asStateFlow()
+    private val _viaBluetooth = MutableStateFlow(false)
+    /** Whether the open link is Bluetooth (some commands, such as clearing every pairing, are USB only). */
+    val viaBluetooth: StateFlow<Boolean> = _viaBluetooth.asStateFlow()
+    private val _bleMessage = MutableStateFlow<String?>(null)
+    val bleMessage: StateFlow<String?> = _bleMessage.asStateFlow()
+    private var scanJob: Job? = null
+    @Volatile private var channel: RadioChannel? = null
+    @Volatile private var bleLink: BleBoardLink? = null
+    @Volatile private var bleAddress: String? = null
+    /** The open Bluetooth link is plain (not paired yet, or the board forgot this tablet): only `info` and pairing work on it. */
+    @Volatile private var radioPlain = false
+    private val ingestLock = Any()
+
+    val hasBluetoothLe: Boolean = context.packageManager.hasSystemFeature(PackageManager.FEATURE_BLUETOOTH_LE)
 
     @Volatile private var port: UsbCdcPort? = null
     @Volatile private var client: CommandClient? = null
@@ -249,13 +280,21 @@ class WearableSession(
     }
 
     fun disconnect(reason: String? = "Disconnected") {
-        val current = port ?: return
+        val current = port
+        val radio = channel
+        if (current == null && radio == null) return
         port = null
+        channel = null
+        bleLink?.close()
+        bleLink = null
+        bleAddress = null
+        radioPlain = false
+        _viaBluetooth.value = false
         client?.close()
         client = null
         pendingPairing = null
         pendingReset = null
-        current.close()
+        current?.close()
         reader?.interrupt()
         reader = null
         ticker?.cancel()
@@ -266,7 +305,7 @@ class WearableSession(
         _calibration.value = null
         _pairing.value = PairingUi.Idle
         if (reason != null) {
-            log(reason, "The USB session ended. Pending pairings on the board are cancelled.")
+            log(reason, if (radio != null) "The Bluetooth session ended." else "The USB session ended. Pending pairings on the board are cancelled.")
             refreshDevices()
         }
         WearableSessionService.stop(context)
@@ -286,18 +325,23 @@ class WearableSession(
                     break
                 }
                 if (count <= 0) continue
-                val batch = decoder.append(buffer, count)
-                val now = SystemClock.elapsedRealtime()
-                synchronized(statsLock) {
-                    if (batch.malformed > 0) stats.onMalformed(batch.malformed)
-                }
-                for (record in batch.records) handleRecord(record, commandClient, now)
+                ingest(buffer, count, commandClient)
             }
         }, "wearable-usb-reader").apply {
             isDaemon = true
             priority = Thread.NORM_PRIORITY + 1
             start()
         }
+    }
+
+    /** Decode bytes the link delivered and act on each record. Called by the USB reader thread or the Bluetooth callbacks, one at a time. */
+    private fun ingest(bytes: ByteArray, count: Int, commandClient: CommandClient) = synchronized(ingestLock) {
+        val batch = decoder.append(bytes, count)
+        val now = SystemClock.elapsedRealtime()
+        synchronized(statsLock) {
+            if (batch.malformed > 0) stats.onMalformed(batch.malformed)
+        }
+        for (record in batch.records) handleRecord(record, commandClient, now)
     }
 
     private fun handleRecord(record: DeviceRecord, commandClient: CommandClient, now: Long) {
@@ -313,7 +357,7 @@ class WearableSession(
                     log("Board ready", "${record.device}, ${record.sampleRateHz} Hz" + if (record.commandsVersion != null) ", commands v${record.commandsVersion}" else ", telemetry only")
                     if (record.commandsVersion != null) scope.launch { refreshCommandState() }
                 }
-                // Another host (e.g. ARP-2040 Studio) changed the calibration: re-read it.
+                // Another host (e.g. WearableAI Studio) changed the calibration: re-read it.
                 val known = _calibration.value
                 if (record.calRev != null && known != null && known.rev != record.calRev && !calibrationRefreshing) {
                     scope.launch { runCatching { refreshCalibration() } }
@@ -381,13 +425,151 @@ class WearableSession(
 
     fun recentSamples(): List<DeviceRecord.Imu> = ring.snapshot()
 
+    // ---- Bluetooth ------------------------------------------------------------------------------------------------
+
+    /** Look for boards for a few seconds. The screen has asked for the Bluetooth permissions first. */
+    fun scanBle() {
+        if (!hasBluetoothLe) {
+            _bleMessage.value = "This device doesn't have Bluetooth LE."
+            return
+        }
+        scanJob?.cancel()
+        _bleBoards.value = emptyList()
+        _bleMessage.value = null
+        val started = scanner.start(
+            onFound = { found -> _bleBoards.update { list -> (list.filterNot { it.address == found.address } + found).sortedByDescending { it.rssi } } },
+            onFailed = { message ->
+                _bleMessage.value = message
+                _bleScanning.value = false
+            },
+        )
+        _bleScanning.value = started
+        if (!started) return
+        scanJob = scope.launch {
+            delay(SCAN_MS)
+            stopBleScan()
+        }
+    }
+
+    /** The screen could not get the Bluetooth permissions. */
+    fun reportBleMessage(message: String) {
+        _bleMessage.value = message
+    }
+
+    fun stopBleScan() {
+        scanJob?.cancel()
+        scanner.stop()
+        _bleScanning.value = false
+    }
+
+    /**
+     * Connect to a board over Bluetooth. If this tablet holds a pairing for it, the link opens as the authenticated, encrypted session;
+     * otherwise as the plain link, on which only `info` and pairing work (pairing needs the board held face down first).
+     */
+    fun connectBle(address: String, name: String = "") {
+        val device = scanner.device(address)
+        val shown = name.ifBlank { _bleBoards.value.firstOrNull { it.address == address }?.name.orEmpty() }.ifBlank { address }
+        val label = "$shown (Bluetooth)"
+        if (device == null) {
+            _link.value = LinkState.Failed(label, "Bluetooth isn't available.")
+            return
+        }
+        stopBleScan()
+        disconnect(null)
+        _link.value = LinkState.Connecting(label)
+        openBle(address, device, label, secure = true)
+    }
+
+    private fun credentialsFor(address: String): SessionCredentials? {
+        val devicePub = pairings.radioBoard(address) ?: return null
+        val key = pairings.keyFor(devicePub) ?: return null
+        return runCatching {
+            SessionCredentials(PairingCrypto.publicKey(pairings.hostPrivateKey()), Hex.decode(devicePub, 32), key)
+        }.getOrNull()
+    }
+
+    private fun openBle(address: String, device: android.bluetooth.BluetoothDevice, label: String, secure: Boolean) {
+        val creds = if (secure) credentialsFor(address) else null
+        synchronized(statsLock) { stats = StreamStats() }
+        ring.resize(settings.value.effectiveProfile.retainedSamples)
+        ring.clear()
+        decoder.reset()
+        _capabilities.value = null
+        _commands.value = CommandState()
+        _calibration.value = null
+        _pairing.value = PairingUi.Idle
+        lateinit var link: BleBoardLink
+        lateinit var chan: RadioChannel
+        val listener = object : RadioChannel.Listener {
+            override fun onOpen(secure: Boolean) = onBleOpen(chan, label, secure)
+
+            override fun onLine(line: String) {
+                val commandClient = client ?: return
+                val bytes = (line + "\n").toByteArray(Charsets.UTF_8)
+                ingest(bytes, bytes.size, commandClient)
+            }
+
+            override fun onClosed(reason: CloseReason, message: String) =
+                onBleClosed(chan, device, address, label, creds != null, reason, message)
+        }
+        chan = RadioChannel(creds, { bytes -> link.write(bytes) }, listener)
+        link = BleBoardLink(context, device, object : BleBoardLink.Callbacks {
+            override fun onReady() = chan.start()
+            override fun onBytes(bytes: ByteArray) = chan.onBytes(bytes)
+            override fun onDisconnected(message: String) = chan.close(CloseReason.Remote, message)
+        })
+        channel = chan
+        bleLink = link
+        bleAddress = address
+        _viaBluetooth.value = true
+        link.connect()
+    }
+
+    private fun onBleOpen(chan: RadioChannel, label: String, secure: Boolean) {
+        if (channel !== chan) return
+        radioPlain = !secure
+        client = CommandClient({ line -> chan.writeLine(line) }, pairings, secureSession = secure)
+        _link.value = LinkState.Connected(label, System.currentTimeMillis())
+        log("Connected", if (secure) "$label, authenticated and encrypted" else "$label, not paired yet: only pairing works")
+        startTicker()
+        WearableSessionService.start(context)
+        scope.launch { refreshCommandState() }
+    }
+
+    private fun onBleClosed(
+        chan: RadioChannel,
+        device: android.bluetooth.BluetoothDevice,
+        address: String,
+        label: String,
+        wasSecureAttempt: Boolean,
+        reason: CloseReason,
+        message: String,
+    ) {
+        if (channel !== chan) return
+        if (reason == CloseReason.NotPaired && wasSecureAttempt) {
+            // The board restarted or was reset: the key kept for it is dead. Reopen plain so it can be paired again.
+            pairings.radioBoard(address)?.let(pairings::forget)
+            pairings.forgetRadioBoard(address)
+            log("Board forgot this tablet", "It restarted or was reset. Pair again.", warning = true)
+            bleLink?.close()
+            openBle(address, device, label, secure = false)
+            return
+        }
+        disconnect(null)
+        _link.value = LinkState.Failed(label, message)
+        log("Bluetooth link ended", message, warning = true)
+        refreshDevices()
+    }
+
     // ---- Commands -------------------------------------------------------------------------------------------------
 
     suspend fun refreshCommandState() {
         val commandClient = client ?: return
         try {
             val info = commandClient.info()
-            val status = commandClient.status()
+            // A plain Bluetooth link answers `info` and pairing only; `status` needs the authenticated session.
+            val status = if (radioPlain) null else commandClient.status()
+            bleAddress?.let { pairings.rememberRadioBoard(it, info.devicePub) }
             _commands.update { it.copy(info = info, status = status, paired = commandClient.isPaired(info.devicePub), message = null) }
         } catch (error: CommandException) {
             _commands.update { it.copy(message = error.message) }
@@ -473,9 +655,19 @@ class WearableSession(
         try {
             commandClient.confirmPairing(started)
             pendingPairing = null
-            _pairing.value = PairingUi.Done("Paired. This tablet can now change the board's settings.")
             log("Paired", "Board key ${started.devicePub.take(12)}…")
-            refreshCommandState()
+            val address = bleAddress
+            if (radioPlain && address != null) {
+                // The plain link cannot carry authenticated commands: reopen it as the encrypted session with the new key.
+                pairings.rememberRadioBoard(address, started.devicePub)
+                disconnect(null)
+                delay(RECONNECT_DELAY_MS)
+                connectBle(address)
+                _pairing.value = PairingUi.Done("Paired over Bluetooth. Reconnecting with the new key…")
+            } else {
+                _pairing.value = PairingUi.Done("Paired. This tablet can now change the board's settings.")
+                refreshCommandState()
+            }
         } catch (error: CommandException) {
             if (error.error == "confirm_required") {
                 _pairing.value = previous
@@ -584,5 +776,7 @@ class WearableSession(
         private const val READ_BUFFER = 16 * 1024
         private const val READ_TIMEOUT_MS = 250
         private const val MAX_EVENTS = 60
+        private const val RECONNECT_DELAY_MS = 1_500L
+        private const val SCAN_MS = 12_000L
     }
 }

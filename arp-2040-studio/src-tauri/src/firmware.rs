@@ -665,6 +665,10 @@ fn auto_restore(job: &JobHandle, picotool: &Path, backup: &FirmwareImage) -> Res
 pub struct FlashOptions {
     #[serde(default)]
     pub clear_settings: bool,
+    /// ComputeFabric URL (the Studio setting). When set, the fabric is asked to release the board's
+    /// port before flashing, best effort.
+    #[serde(default)]
+    pub computefabric_url: Option<String>,
 }
 
 /// Backup, write, verify, wait; restore the backup automatically when the new image fails.
@@ -703,15 +707,31 @@ fn flash_job(
     job.step_done(S_TOOLS, true, picotool.display().to_string());
 
     job.step(S_PORT);
+    let released = options
+        .computefabric_url
+        .as_deref()
+        .map(crate::compute_fabric_jobs::release_for_flashing)
+        .unwrap_or_default();
     let serial = app.state::<SerialConnection>();
     let lease = serial.lease("flashing firmware")?;
+    let released_note = if released.is_empty() {
+        String::new()
+    } else {
+        format!("; asked ComputeFabric to release {}", released.join(", "))
+    };
     job.step_done(
         S_PORT,
         true,
         lease
             .previous_port()
-            .map(|p| format!("Paused Studio's connection to {p}; it reconnects afterwards"))
-            .unwrap_or_else(|| "Studio was not connected; nothing to pause".into()),
+            .map(|p| {
+                format!(
+                    "Paused Studio's connection to {p}; it reconnects afterwards{released_note}"
+                )
+            })
+            .unwrap_or_else(|| {
+                format!("Studio was not connected; nothing to pause{released_note}")
+            }),
     );
     job.check_cancelled()?;
 

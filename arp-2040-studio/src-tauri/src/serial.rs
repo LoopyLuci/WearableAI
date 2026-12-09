@@ -82,14 +82,23 @@ fn open_port(port_name: &str, baud_rate: u32) -> Result<Box<dyn SerialPort>, Str
         .map_err(|error| describe_open_error(port_name, baud_rate, &error))
 }
 
+/// Shown when the port is taken: the usual holder is a ComputeFabric node that owns the board.
+pub const HELD_BY_COMPUTEFABRIC: &str =
+    "This board is held by ComputeFabric \u{2014} control it there, or release it for flashing";
+
 fn describe_open_error(port_name: &str, baud_rate: u32, error: &serialport::Error) -> String {
-    let text = error.to_string();
-    if text.to_ascii_lowercase().contains("access is denied")
-        || text.to_ascii_lowercase().contains("busy")
+    describe_open_error_text(port_name, baud_rate, &error.to_string())
+}
+
+fn describe_open_error_text(port_name: &str, baud_rate: u32, text: &str) -> String {
+    let lower = text.to_ascii_lowercase();
+    if lower.contains("access is denied")
+        || lower.contains("permission denied")
+        || lower.contains("busy")
     {
         format!(
-            "{port_name} is in use by another program (for example a serial monitor or a script). \
-             Studio cannot take it over until that program lets go of it. ({text})"
+            "{HELD_BY_COMPUTEFABRIC}. {port_name} is open in another program; if it is not ComputeFabric, \
+             close that serial monitor or script. ({text})"
         )
     } else {
         format!("Could not open {port_name} at {baud_rate} baud: {text}")
@@ -361,5 +370,13 @@ mod tests {
         drop(lease);
         assert!(connection.lease_reason().is_none());
         assert!(connection.lease("validation").is_ok());
+    }
+
+    #[test]
+    fn access_denied_says_the_board_is_held_by_computefabric() {
+        let message = describe_open_error_text("COM5", 921600, "Access is denied.");
+        assert!(message.starts_with(HELD_BY_COMPUTEFABRIC));
+        assert!(describe_open_error_text("COM5", 921600, "No such device")
+            .starts_with("Could not open COM5"));
     }
 }

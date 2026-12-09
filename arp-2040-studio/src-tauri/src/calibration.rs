@@ -654,7 +654,7 @@ impl CalibrationProfile {
                 .duration_since(std::time::UNIX_EPOCH)
                 .map(|d| d.as_secs())
                 .unwrap_or(0),
-            source: "ARP-2040 Studio".into(),
+            source: "WearableAI Studio".into(),
             notes: notes.to_owned(),
             calibration,
         }

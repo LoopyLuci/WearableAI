@@ -37,7 +37,10 @@ Error codes reuse `arp::ErrorCode` values:
 |---|---|---|
 | `bad_frame`, `line_too_long`, `unknown_op`, `bad_args` | -3 | Malformed or invalid request |
 | `bad_version` | -12 | Unsupported command protocol version |
-| `usb_required` | -9 | A pairing, reset or confirmation-mode operation arrived over a non-USB transport |
+| `usb_required` | -9 | A reset or confirmation-mode operation arrived over a non-USB transport |
+| `usb_or_ble_required` | -9 | `wifi_set` or `wifi_clear` arrived over Wi-Fi (firmware 0.5.0) |
+| `session_required` | -9 | A radio peer sent a command that needs a session without having opened one (0.5.0) |
+| `pair_window_closed` | -1 (NOT_READY) | Pairing over BLE needs a face-down hold first; the window lasts 60 s and one `pair_begin` (0.5.0) |
 | `not_paired`, `confirm_required`, `not_ready`, `rng_unavailable` | -1 | **NOT_READY**: valid request, but the device can't do it yet. The host should not retry blindly. |
 | `no_pending_pairing`, `no_pending_reset` | -4 | Invalid state (nothing pending, wrong request nonce, or requested in an earlier USB session) |
 | `stale_challenge` | -5 | Challenge missing, used or expired |
@@ -52,7 +55,7 @@ Events: `pair_confirmed`, `pair_expired`, `pair_cancelled`, `pairings_reset`, `r
 | op | Auth | Effect |
 |---|---|---|
 | `ping` | none | `{uptime_ms}` |
-| `info` | none | Device, firmware, command version, ops, `device_pub`, paired host count, `pairing_persistence:"ram"`, `confirm_mode` (`host` or `face_down`), `radios:"disabled"`, `rng` |
+| `info` | none | Device, firmware, command version, ops, `device_pub`, paired host count, `pairing_persistence:"ram"`, `confirm_mode` (`host` or `face_down`), `radios` (`disabled`, or `ble+wifi` on firmware 0.5.0), `rng`; firmware 0.5.0 adds `board` (the board id), `radio` (the active radio), `radio_mode` and `wifi` (`none`, `configured`, or the connection state) |
 | `status` | none | IMU/stream state, rate, sample and command counters, pending flags |
 | `challenge` | none | A single-use 16-byte `nonce`, valid for 30 s; each new challenge replaces the previous one |
 | `pair_begin` | none (USB only) | Starts pairing. Returns `device_pub`, a 6-digit `code`, `pair_nonce`, and `confirm` (`host` by default, `face_down` in strict mode), `hold_ms`, `timeout_ms` |
@@ -66,6 +69,10 @@ Events: `pair_confirmed`, `pair_expired`, `pair_cancelled`, `pairings_reset`, `r
 | `cal_get` | none | The board's calibration (see below) with `rev`, `default` and `persisted` (0.4.0) |
 | `cal_set` | paired + challenge + MAC | Partial update: any of the calibration members below, plus `persist` (default `true`). Every value is validated (`bad_args` otherwise); unknown members are rejected. Returns the new calibration. A `rate_hz` change also sets the stream rate (0.4.0) |
 | `cal_reset` | paired + challenge + MAC | Restores every calibration default (stream rate 20 Hz) and stores that (0.4.0) |
+| `wifi_set` | paired; USB (challenge + MAC) or a BLE session; never over Wi-Fi | `ssid` and `psk`. Stores the network. The reply is `{configured, persisted, mode}`; the key is never echoed (0.5.0) |
+| `wifi_clear` | as `wifi_set` | Forgets the network (0.5.0) |
+| `wifi_status` | paired (challenge + MAC, or a session) | `configured`, `ssid`, `state`, `ip`, `rssi`, `radio`, `radio_mode` (0.5.0) |
+| `radio_set` | paired (challenge + MAC, or a session) | `mode`: `auto`, `ble` or `wifi`. Stored in flash (0.5.0) |
 
 ### Calibration (firmware 0.4.0)
 
@@ -88,6 +95,13 @@ Events: `pair_confirmed`, `pair_expired`, `pair_cancelled`, `pairings_reset`, `r
 | `speed_scale` | 0.5–2 | hosts | speed correction factor |
 
 The board's pipeline is `board = (raw − ab) × as` (gyro: `raw − gb`), then `mount`, then the low-pass, then the ±4 g / ±2000 °/s clamp. The face-down gesture uses the calibrated board-frame Z. `capabilities` adds `"cal_rev"` (raised on every change since boot, so hosts can re-read) and `"calibrated"` (not all defaults). The record is stored with the confirmation mode in the settings sector (record v2, FNV-1a check; v1 records still load). Studio's Firmware → Clear device settings erases both. `info` lists 15 ops; its reply is up to about 530 bytes, so hosts must accept device lines up to 1024 bytes (Studio and Wearables do). See `docs/CALIBRATION.md` and ADR 0004.
+
+## Radio links (firmware 0.5.0)
+
+Over Bluetooth LE and Wi-Fi the same command lines travel inside the radio session described in `radio-protocol.md`, which authenticates and
+encrypts every frame, so commands carry no `challenge` or `mac` there. USB is unchanged. Over the radios an unpaired peer may only use `info`,
+`ping`, `pair_begin`, `pair_confirm` and `pair_cancel` (pairing only over BLE after a face-down hold), `reset_pairings`, `reset_confirm` and
+`set_confirm_mode` stay USB-only, and `wifi_set` and `wifi_clear` need USB or a BLE session.
 
 ## Authentication
 

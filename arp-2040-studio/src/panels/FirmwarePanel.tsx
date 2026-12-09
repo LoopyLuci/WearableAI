@@ -107,7 +107,7 @@ export function FirmwarePanel({ projectPath, active }: { projectPath: string; ac
         await invoke<Prepared>('firmware_prepare_flash', {
           imageId: image.id,
           projectPath: projectPath.trim() || null,
-          options: { clearSettings },
+          options: { clearSettings, computefabricUrl: localStorage.getItem('arp2040-computefabric-url') || null },
         }),
       );
     } catch (err) {

@@ -4,7 +4,7 @@ import java.io.File
 
 /**
  * Named calibration profiles and the host-side copy of the board's current calibration, as JSON files in the app's private
- * storage (`files/calibration`). The file format is shared with ARP-2040 Studio, so exported profiles import in both.
+ * storage (`files/calibration`). The file format is shared with WearableAI Studio, so exported profiles import in both.
  */
 class CalibrationStore(private val dir: File) {
     private val profilesDir get() = File(dir, "profiles").apply { mkdirs() }
