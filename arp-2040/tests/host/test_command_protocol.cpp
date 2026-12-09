@@ -42,6 +42,12 @@ struct FakePlatform : Platform {
     for (size_t i = 0; i < len; ++i) out[i] = counter++;
   }
   void write_line(const char* line, size_t len) override { lines.emplace_back(line, len); }
+  // Radio replies (and the copy of each event for the radio links), kept apart from USB output.
+  std::vector<std::string> link_lines;
+  void write_link_line(uint8_t link, const char* line, size_t len) override {
+    (void)link;
+    link_lines.emplace_back(line, len);
+  }
   int saves = 0;
   ConfirmMode saved = ConfirmMode::Host;
   bool save_confirm_mode(ConfirmMode mode) override {
@@ -172,12 +178,14 @@ static std::vector<uint8_t> hex_bytes(const std::string& hex) {
 
 static JsonDocument send(CommandProcessor& processor, FakePlatform& platform, const std::string& line,
                          Transport transport = Transport::Usb) {
-  const size_t before = platform.lines.size();
+  // Output of the legacy raw-stream radio transport goes to the radio link, USB output to USB.
+  std::vector<std::string>& sink = transport == Transport::Usb ? platform.lines : platform.link_lines;
+  const size_t before = sink.size();
   const std::string framed = line + "\r\n";
   processor.push_bytes(reinterpret_cast<const uint8_t*>(framed.data()), framed.size(), transport);
   JsonDocument doc;
-  CHECK(platform.lines.size() > before);
-  if (platform.lines.size() > before) deserializeJson(doc, platform.lines.back());
+  CHECK(sink.size() > before);
+  if (sink.size() > before) deserializeJson(doc, sink.back());
   return doc;
 }
 
@@ -247,7 +255,7 @@ int main(int argc, char** argv) {
   r = send(processor, platform, R"({"v":1,"id":2,"op":"info"})");
   CHECK(r["ok"] == true && r["result"]["commands"] == 1 && r["result"]["radios"] == "disabled");
   CHECK(r["result"]["confirm_mode"] == "host" && r["result"]["pairing_transport"] == "usb");
-  CHECK(r["result"]["firmware"] == "0.4.0" && r["result"]["ops"].size() == 15);
+  CHECK(r["result"]["firmware"] == "0.5.0" && r["result"]["ops"].size() == 19);
   // The result object must fit the 512-byte result buffer; the whole line fits the 576-byte one.
   CHECK(platform.lines.back().size() < MAX_RESPONSE_LINE + 64);
   {
@@ -279,7 +287,7 @@ int main(int argc, char** argv) {
 
   // Pairing is USB-only: the same request over a radio transport is refused.
   r = send(processor, platform, begin_line, Transport::Radio);
-  CHECK(r["error"] == "usb_required" && r["code"] == -9 && !processor.pairing_pending());
+  CHECK(r["error"] == "usb_or_ble_required" && r["code"] == -9 && !processor.pairing_pending());
   r = send(processor, platform, R"({"v":1,"id":9,"op":"ping"})", Transport::Radio);
   CHECK(r["ok"] == true);  // read-only ops are not transport-restricted
   // A partial line is never completed by bytes from another transport.

@@ -1,6 +1,6 @@
 """Build and run the host-compiled firmware command-protocol tests.
 
-Usage: python tests/host/run_host_tests.py
+Usage: python tests/host/run_host_tests.py [--emit-vectors]
 Needs gcc/g++ (or set CC/CXX). ArduinoJson is taken from ARDUINOJSON_INCLUDE, the PlatformIO
 libdeps folder, or downloaded (single header, pinned) into tests/host/.deps.
 """
@@ -43,18 +43,33 @@ def main() -> int:
     monocypher = FIRMWARE / "lib" / "monocypher" / "src"
     with tempfile.TemporaryDirectory() as tmp:
         obj = Path(tmp) / "monocypher.o"
-        exe = Path(tmp) / ("command_tests.exe" if os.name == "nt" else "command_tests")
+        suffix = ".exe" if os.name == "nt" else ""
+        command_exe = Path(tmp) / f"command_tests{suffix}"
+        radio_exe = Path(tmp) / f"radio_tests{suffix}"
         subprocess.run([cc, "-std=c99", "-O1", "-Wall", "-Wextra", "-Werror", "-c",
                         str(monocypher / "monocypher.c"), "-o", str(obj)], check=True)
-        subprocess.run([cxx, "-std=c++17", "-O1", "-Wall", "-Wextra", "-Werror",
-                        "-I", str(FIRMWARE / "include"), "-I", str(monocypher),
-                        "-I", str(arduinojson_include()),
-                        str(FIRMWARE / "src" / "transport" / "CommandProtocol.cpp"),
-                        str(FIRMWARE / "src" / "calibration" / "Calibration.cpp"),
-                        str(Path(__file__).resolve().parent / "test_command_protocol.cpp"),
-                        str(obj), "-o", str(exe)], check=True)
-        result = subprocess.run([str(exe), str(ROOT / "tests" / "vectors" / "command_protocol_v1.json")])
-        return result.returncode
+        common = [cxx, "-std=c++17", "-O1", "-Wall", "-Wextra", "-Werror",
+                  "-I", str(FIRMWARE / "include"), "-I", str(monocypher),
+                  "-I", str(arduinojson_include())]
+        transport = FIRMWARE / "src" / "transport"
+        subprocess.run(common + [str(transport / "CommandProtocol.cpp"),
+                                 str(FIRMWARE / "src" / "calibration" / "Calibration.cpp"),
+                                 str(Path(__file__).resolve().parent / "test_command_protocol.cpp"),
+                                 str(obj), "-o", str(command_exe)], check=True)
+        subprocess.run(common + [str(transport / "CommandProtocol.cpp"),
+                                 str(transport / "RadioSession.cpp"),
+                                 str(transport / "RadioScheduler.cpp"),
+                                 str(transport / "Mdns.cpp"),
+                                 str(FIRMWARE / "src" / "calibration" / "Calibration.cpp"),
+                                 str(Path(__file__).resolve().parent / "test_radio_session.cpp"),
+                                 str(obj), "-o", str(radio_exe)], check=True)
+        vectors = ROOT / "tests" / "vectors"
+        if "--emit-vectors" in sys.argv:
+            subprocess.run([str(radio_exe), str(vectors / "radio_session_v1.json"), "--emit"], check=True)
+        result = subprocess.run([str(command_exe), str(vectors / "command_protocol_v1.json")])
+        if result.returncode != 0:
+            return result.returncode
+        return subprocess.run([str(radio_exe), str(vectors / "radio_session_v1.json")]).returncode
 
 
 if __name__ == "__main__":

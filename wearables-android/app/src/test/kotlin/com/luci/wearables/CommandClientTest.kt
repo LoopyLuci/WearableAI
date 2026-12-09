@@ -156,6 +156,26 @@ class CommandClientTest {
         assertTrue(board.client.resetCalibration(info.devicePub).isDefault)
     }
 
+    @Test fun secureSessionSendsNoChallengeOrMac() = runTest {
+        val store = DevicePairingStore(MemoryStore(), SecretBox.Plain)
+        val devicePub = Hex.encode(ByteArray(32) { 3 })
+        store.save(devicePub, ByteArray(32) { 9 })
+        val lines = mutableListOf<String>()
+        val decoder = JsonlDecoder()
+        lateinit var client: CommandClient
+        client = CommandClient({ line ->
+            lines += line
+            val cmd = JSONObject(line)
+            val reply = "{\"type\":\"resp\",\"id\":${cmd.getInt("id")},\"op\":\"${cmd.getString("op")}\",\"ok\":true,\"result\":{\"stream\":true,\"rate_hz\":10}}\n".toByteArray()
+            decoder.append(reply, reply.size).records.forEach { client.onRecord(it as DeviceRecord.Response) }
+        }, store, secureSession = true)
+        client.setStream(devicePub, true, 10)
+        assertEquals(1, lines.size) // no challenge round trip
+        val sent = JSONObject(lines[0])
+        assertEquals("set_stream", sent.getString("op"))
+        assertFalse(sent.has("mac") || sent.has("nonce") || sent.has("host"))
+    }
+
     @Test fun commandsWithoutPairingFailLocally() = runTest {
         val (board, _) = setup()
         val error = runCatching { board.client.setStream("00".repeat(32), true, 10) }.exceptionOrNull() as CommandException

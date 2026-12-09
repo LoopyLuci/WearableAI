@@ -206,19 +206,25 @@ fn check_board(app: &AppHandle, job: &JobHandle, out: &mut Vec<Finding>) {
                     None,
                 ));
             }
-            if info
-                .get("radios")
-                .and_then(Value::as_str)
-                .is_some_and(|r| r != "disabled")
-            {
-                out.push(finding(
+            match info.get("radios").and_then(Value::as_str) {
+                None | Some("disabled") => {}
+                // Firmware 0.5.0: Bluetooth and Wi-Fi serve only paired hosts (authenticated, encrypted sessions).
+                Some("ble+wifi") => out.push(finding(
+                    "board-radios",
+                    "Board",
+                    "Radios",
+                    "info",
+                    "Bluetooth and Wi-Fi are available; every session needs a pairing.",
+                    None,
+                )),
+                Some(_) => out.push(finding(
                     "board-radios",
                     "Board",
                     "Radios",
                     "warn",
                     "The firmware reports radios enabled.",
                     None,
-                ));
+                )),
             }
         }
         Err(error) => out.push(finding(

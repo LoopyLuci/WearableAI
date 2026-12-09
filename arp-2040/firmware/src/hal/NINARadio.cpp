@@ -143,7 +143,9 @@ uint32_t NINARadio::wifi_ip() const {
 }
 
 ErrorCode NINARadio::ble_start_advertising(const char* name, uint16_t service_uuid) {
-  // Do not advertise until a GATT service enforces pairing and authorization.
+  // This HAL call cannot express the board's 128-bit service and stays closed on purpose. The
+  // authenticated GATT service is run by radio/RadioManager (docs/docs/radio-protocol.md), which
+  // is the only thing that advertises: nothing here can expose the board without a pairing.
   _state.ble_advertising = false;
   _state.ble_state_val = ConnectionState::DISCONNECTED;
   return ErrorCode::NOT_READY;
@@ -170,7 +172,10 @@ ErrorCode NINARadio::ble_get_peers(BLEPeer* out_peers, size_t max_peers,
 }
 
 ErrorCode NINARadio::tcp_server_start(uint16_t port, uint8_t max_connections) {
-  // TCP server would require custom AT command handling
+  // Closed on purpose: the framed, authenticated TCP server is run by radio/RadioManager, and a
+  // second listener that nothing authenticates must not exist.
+  (void)port;
+  (void)max_connections;
   _state.tcp_server_running_val = false;
   return ErrorCode::NOT_READY;
 }

@@ -35,6 +35,8 @@ data class DeviceInfo(
     val confirmMode: ConfirmMode?,
     val radios: String,
     val rng: String,
+    /** The board's id (16 hex digits, the same as its USB serial number); empty before firmware 0.5.0. */
+    val board: String = "",
 ) {
     companion object {
         fun from(result: JSONObject) = DeviceInfo(
@@ -48,6 +50,7 @@ data class DeviceInfo(
             confirmMode = ConfirmMode.fromWire(result.optString("confirm_mode", "host")),
             radios = result.optString("radios", "disabled"),
             rng = result.optString("rng", "ok"),
+            board = result.optString("board", ""),
         )
     }
 }
@@ -93,12 +96,16 @@ class PendingReset(val confirm: ConfirmMode, val holdMs: Long, val timeoutMs: Lo
 
 /**
  * Host side of the v1 command channel. It matches `resp` records to commands by id, signs authenticated commands with the
- * stored pairing key and a fresh device challenge, and never lets key material reach the UI. One instance per USB session.
+ * stored pairing key and a fresh device challenge, and never lets key material reach the UI. One instance per link.
+ *
+ * Over a radio session ([secureSession]) the link has already proven the pairing key and every frame is authenticated and encrypted,
+ * so authenticated commands carry no challenge, host or MAC of their own.
  */
 class CommandClient(
     private val writer: LineWriter,
     private val keys: PairingKeys,
     private val timeoutMs: Long = DEFAULT_TIMEOUT_MS,
+    private val secureSession: Boolean = false,
 ) {
     private val nextId = AtomicInteger(0)
     private val pending = ConcurrentHashMap<Int, CompletableDeferred<DeviceRecord.Response>>()
@@ -207,6 +214,7 @@ class CommandClient(
     private suspend fun authenticated(devicePub: String, op: String, args: String?): JSONObject {
         val key = keys.keyFor(devicePub)
             ?: throw CommandException("not_paired", -1, "Pair with this board first.")
+        if (secureSession) return call(op, args)
         val nonce = Hex.decode(call("challenge").getString("nonce"), 16)
         return call(op, args, CommandLines.Auth(key, hostPublicKey, nonce))
     }
@@ -246,6 +254,9 @@ class CommandClient(
             "busy" -> "Another pairing or reset is already waiting on the board."
             "too_many_pairings" -> "The board already remembers 4 hosts. Reset its pairings first."
             "usb_required" -> "This only works over USB."
+            "usb_or_ble_required" -> "This only works over USB or Bluetooth, not Wi-Fi."
+            "session_required" -> "The Bluetooth link isn't authenticated yet. Pair with the board first."
+            "pair_window_closed" -> "Hold the board face down for about two seconds to open Bluetooth pairing, then try again within a minute."
             "no_pending_pairing", "no_pending_reset" -> "Nothing is waiting on the board. Start again."
             "rng_unavailable" -> "The board's random number generator failed its health check, so pairing is unavailable."
             "bad_version" -> "The board speaks a different command protocol version."
