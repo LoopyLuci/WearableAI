@@ -339,8 +339,9 @@ static void secure_session_tests() {
       // The board's proof does not verify under the wrong key, so a host stops here; a rogue host
       // that sends an AUTH anyway is refused.
       CHECK(wrong.answer(frames[0], board.processor.device_public_key()).empty());
-      std::vector<uint8_t> body{FRAME_AUTH};
-      body.resize(33, 0x55);
+      // Built at full size, not grown from one byte: GCC 15 flags resize() on a 1-element vector (-Warray-bounds).
+      std::vector<uint8_t> body(33, 0x55);
+      body[0] = FRAME_AUTH;
       const auto auth = wire(body);
       board.tcp.feed(auth.data(), auth.size());
       frames = board.tcp_io.frames();
