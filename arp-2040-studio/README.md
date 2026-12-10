@@ -1,7 +1,16 @@
-# ARP-2040 Studio
+# WearableAI Studio
 
-ARP-2040 Studio is the Tauri desktop client for USB diagnostics, telemetry, firmware builds, and connected-device test
-workflows. Browser preview is UI-only; serial, ADB, and local integration commands require the native desktop app.
+WearableAI Studio is the Tauri desktop client for USB diagnostics, telemetry, firmware builds, and connected-device test
+workflows for the ARP-2040 and other supported IoT boards (for example the Wio Terminal). Browser preview is UI-only; serial, ADB, and local integration commands require the native desktop app.
+
+## Naming
+
+The app is **WearableAI Studio** (product name, window title, installer names). Its bundle identifier stays
+`com.luci.arp2040.studio` on purpose: changing it would orphan the stored settings, DPAPI-sealed keys and
+localStorage of existing installs. The deep-link scheme is `wearableai://open/<screen>`.
+
+The **Mobile** screen manages phones, tablets and e-readers over ADB (a Kindle Fire is one device kind). Its old name
+was Kindle; `wearableai://open/kindle` is still accepted and opens Mobile.
 
 ## Run and build
 

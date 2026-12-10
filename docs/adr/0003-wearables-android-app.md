@@ -25,7 +25,7 @@ Facts that shape the decision (read from the MA and MM sources on 2026-12-06; ne
 
 ## Consequences
 
-- One more app to build and install; Studio's Kindle tab builds, installs and opens it, and CI builds it (`android-wearables`).
+- One more app to build and install; Studio's Mobile tab builds, installs and opens it, and CI builds it (`android-wearables`).
 - The board protocol has three clients (Studio, Wearables, the firmware tests), all held to `arp-2040/tests/vectors/command_protocol_v1.json`.
 - MA and MM evolve independently. Wearables depends only on MM's documented PAIR + HTTP contract and on MA's generic Agent Gateway (`ma-gateway/1`); both are probed at runtime and degrade to a clear status ("Not installed", "No API yet", "Allow Wearables in …", "Signed by a different key").
 - MM has no exported way for another app to start its server and no key-rotation signal; Wearables handles both by showing "Open ModelMistress" and re-pairing on 401. A small proposal for MM is in `docs/proposals/modelmistress-router-additions.md`.

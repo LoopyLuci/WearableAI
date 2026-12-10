@@ -30,7 +30,7 @@ The Wio Terminal becomes a **protocol-identical second board**: it speaks
 like the Nano RP2040 Connect firmware 0.4.0. Existing hosts therefore work
 unchanged over USB serial:
 
-- **ARP-2040 Studio** (Devices tab, pairing, calibration wizards, validation)
+- **WearableAI Studio** (Devices tab, pairing, calibration wizards, validation)
 - **Wearables Android app** (USB-host CDC at 921600 with DTR session semantics)
 - **arduino-dashboard** serial transport and the **MCP toolkit** device queries
 
@@ -79,7 +79,7 @@ Notes and constraints:
 | Surface | Change |
 |---|---|
 | Wearables Android | `usb_device_filter.xml` gains VID 10374 / PID 32813 (0x2886/0x802D); `KnownDevices` gains `isWioTerminal` + label. CDC candidate logic already accepts any CDC-ACM device. |
-| ARP-2040 Studio | `board.rs` device matching gains the Seeed VID/PID as a runtime device (Devices tab, pairing, calibration). Firmware-tab flashing stays RP2040/picotool-only for now (Wio flashes via arduino-cli/bossac). |
+| WearableAI Studio | `board.rs` device matching gains the Seeed VID/PID as a runtime device (Devices tab, pairing, calibration). Firmware-tab flashing stays RP2040/picotool-only for now (Wio flashes via arduino-cli/bossac). |
 | Studio MCP server | `supported_device_mode` gains (0x2886, 0x802D) → `"runtime"` so read-only `device_query` works. |
 | arduino-mcp-toolkit | VID:PID table entry for board identification. |
 | arduino-dashboard | No change: serial transport is generic. |

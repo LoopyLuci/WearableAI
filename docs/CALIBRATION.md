@@ -1,6 +1,6 @@
 # Calibrating the ARP-2040 wearable
 
-Everything here is done from the GUI: **ARP-2040 Studio → Calibration** on the PC, or **Wearables → Calibrate** on the tablet. Nothing needs a terminal. The two apps have the same wizards and use the same math (`arp-2040-studio/src-tauri/src/calibration.rs` and `wearables-android/.../calibration/CalibrationMath.kt`, with matching tests), and they share one calibration because it lives on the board.
+Everything here is done from the GUI: **WearableAI Studio → Calibration** on the PC, or **Wearables → Calibrate** on the tablet. Nothing needs a terminal. The two apps have the same wizards and use the same math (`arp-2040-studio/src-tauri/src/calibration.rs` and `wearables-android/.../calibration/CalibrationMath.kt`, with matching tests), and they share one calibration because it lives on the board.
 
 ## What the board has
 

@@ -34,6 +34,13 @@ class DevicePairingStore(
         store.put(TIME_PREFIX + devicePub, null)
     }
 
+    /** Which board identity (`device_pub`) sits at a Bluetooth address, so a link to it can open as the encrypted session. */
+    fun radioBoard(address: String): String? = store.get(RADIO_PREFIX + address)
+
+    fun rememberRadioBoard(address: String, devicePub: String) = store.put(RADIO_PREFIX + address, devicePub)
+
+    fun forgetRadioBoard(address: String) = store.put(RADIO_PREFIX + address, null)
+
     data class Summary(val devicePub: String, val pairedAtMs: Long)
 
     fun pairings(): List<Summary> = store.keys().filter { it.startsWith(PAIR_PREFIX) }.map { key ->
@@ -43,7 +50,7 @@ class DevicePairingStore(
 
     /** A fresh host identity: every board must be paired again. */
     fun rotateIdentity() = synchronized(lock) {
-        store.keys().filter { it.startsWith(PAIR_PREFIX) || it.startsWith(TIME_PREFIX) }.forEach { store.put(it, null) }
+        store.keys().filter { it.startsWith(PAIR_PREFIX) || it.startsWith(TIME_PREFIX) || it.startsWith(RADIO_PREFIX) }.forEach { store.put(it, null) }
         store.put(IDENTITY, null)
     }
 
@@ -51,5 +58,6 @@ class DevicePairingStore(
         const val IDENTITY = "host_identity"
         const val PAIR_PREFIX = "pair."
         const val TIME_PREFIX = "paired_at."
+        const val RADIO_PREFIX = "radio."
     }
 }

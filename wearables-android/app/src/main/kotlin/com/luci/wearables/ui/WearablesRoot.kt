@@ -31,6 +31,7 @@ import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -64,8 +65,19 @@ class UiActions(
 )
 
 @Composable
-fun WearablesRoot(container: AppContainer, actions: UiActions) {
+fun WearablesRoot(
+    container: AppContainer,
+    actions: UiActions,
+    requested: Destination? = null,
+    onRequestHandled: () -> Unit = {},
+) {
     var current by rememberSaveable { mutableStateOf(Destination.Device) }
+    LaunchedEffect(requested) {
+        if (requested != null) {
+            current = requested
+            onRequestHandled()
+        }
+    }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
             val wide = maxWidth >= 600.dp

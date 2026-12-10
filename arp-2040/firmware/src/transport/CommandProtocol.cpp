@@ -30,23 +30,80 @@ constexpr size_t MAC_HEX_LEN = 64;
 constexpr char PAIR_KEY_LABEL[] = "arp2040-pair-v1";
 constexpr char PAIR_CODE_LABEL[] = "arp2040-pair-code-v1";
 constexpr char CMD_MAC_LABEL[] = "arp2040-cmd-v1\n";
-constexpr char FIRMWARE_VERSION[] = "0.4.0";
+constexpr char FIRMWARE_VERSION[] = "0.5.0";
 constexpr char OPS_JSON[] =
     "[\"ping\",\"info\",\"status\",\"challenge\",\"set_stream\",\"pair_begin\","
     "\"pair_confirm\",\"pair_cancel\",\"unpair\",\"reset_pairings\",\"reset_confirm\","
-    "\"set_confirm_mode\",\"cal_get\",\"cal_set\",\"cal_reset\"]";
+    "\"set_confirm_mode\",\"cal_get\",\"cal_set\",\"cal_reset\",\"wifi_set\",\"wifi_clear\","
+    "\"wifi_status\",\"radio_set\"]";
 
 const char* const KNOWN_OPS[] = {"ping",          "info",          "status",
                                  "challenge",     "set_stream",    "pair_begin",
                                  "pair_confirm",  "pair_cancel",   "unpair",
                                  "reset_pairings", "reset_confirm", "set_confirm_mode",
-                                 "cal_get",       "cal_set",       "cal_reset"};
+                                 "cal_get",       "cal_set",       "cal_reset",
+                                 "wifi_set",      "wifi_clear",    "wifi_status",
+                                 "radio_set"};
 
-// Operations that create or complete a pairing, or change how that is confirmed: USB only.
+// Operations that reset every pairing or change how pairing is confirmed: USB only.
 bool usb_only(const char* op) {
-  return std::strcmp(op, "pair_begin") == 0 || std::strcmp(op, "pair_confirm") == 0 ||
-         std::strcmp(op, "reset_pairings") == 0 || std::strcmp(op, "reset_confirm") == 0 ||
+  return std::strcmp(op, "reset_pairings") == 0 || std::strcmp(op, "reset_confirm") == 0 ||
          std::strcmp(op, "set_confirm_mode") == 0;
+}
+
+// Pairing itself: USB, or BLE after a face-down hold has opened radio pairing. Never Wi-Fi.
+bool pairing_op(const char* op) {
+  return std::strcmp(op, "pair_begin") == 0 || std::strcmp(op, "pair_confirm") == 0;
+}
+
+// Operations that point the board at a Wi-Fi network: the wired or the Bluetooth link, never
+// a session that arrived over the network the credentials describe.
+bool provisioning_op(const char* op) {
+  return std::strcmp(op, "wifi_set") == 0 || std::strcmp(op, "wifi_clear") == 0;
+}
+
+// What a radio peer that has not proven a pairing key may ask.
+bool open_radio_op(const char* op) {
+  return std::strcmp(op, "info") == 0 || std::strcmp(op, "ping") == 0 || pairing_op(op) ||
+         std::strcmp(op, "pair_cancel") == 0;
+}
+
+// Wi-Fi network name: 1 to 32 printable characters.
+bool valid_ssid(const char* text) {
+  if (text == nullptr) return false;
+  const size_t len = std::strlen(text);
+  if (len == 0 || len > WIFI_SSID_MAX) return false;
+  for (size_t i = 0; i < len; ++i) {
+    const unsigned char c = static_cast<unsigned char>(text[i]);
+    if (c < 0x20 || c == 0x7F) return false;
+  }
+  return true;
+}
+
+// WPA2 pre-shared key: 8 to 63 printable ASCII characters, or exactly 64 hex digits.
+bool valid_psk(const char* text) {
+  if (text == nullptr) return false;
+  const size_t len = std::strlen(text);
+  if (len == 64) {
+    for (size_t i = 0; i < len; ++i) {
+      const char c = text[i];
+      const bool hex = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+      if (!hex) return false;
+    }
+    return true;
+  }
+  if (len < 8 || len > 63) return false;
+  for (size_t i = 0; i < len; ++i) {
+    const unsigned char c = static_cast<unsigned char>(text[i]);
+    if (c < 0x20 || c > 0x7E) return false;
+  }
+  return true;
+}
+
+const char* wifi_label(const DeviceState& state) {
+  if (!state.radio.wifi_configured) return "none";
+  if (state.wifi_state == WifiState::None) return "configured";
+  return wifi_state_name(state.wifi_state);
 }
 
 const char* known_op(const char* op) {
@@ -139,6 +196,41 @@ bool elapsed(uint32_t now, uint32_t since, uint32_t duration) {
 
 const char* confirm_mode_name(ConfirmMode mode) {
   return mode == ConfirmMode::FaceDown ? "face_down" : "host";
+}
+
+const char* radio_mode_name(RadioMode mode) {
+  switch (mode) {
+    case RadioMode::Ble:
+      return "ble";
+    case RadioMode::Wifi:
+      return "wifi";
+    default:
+      return "auto";
+  }
+}
+
+const char* radio_active_name(RadioActive active) {
+  switch (active) {
+    case RadioActive::Ble:
+      return "ble";
+    case RadioActive::Wifi:
+      return "wifi";
+    default:
+      return "off";
+  }
+}
+
+const char* wifi_state_name(WifiState state) {
+  switch (state) {
+    case WifiState::Connecting:
+      return "connecting";
+    case WifiState::Connected:
+      return "connected";
+    case WifiState::Failed:
+      return "failed";
+    default:
+      return "none";
+  }
 }
 
 void to_hex(const uint8_t* data, size_t len, char* out) {
@@ -234,6 +326,7 @@ int CommandProcessor::find_pairing(const uint8_t host_pub[32]) const {
 }
 
 void CommandProcessor::push_bytes(const uint8_t* data, size_t len, Transport transport) {
+  _reply_link = LINK_USB;
   if (len > 0 && transport != _line_transport) {
     // Never splice bytes from two transports into one command line.
     _line_len = 0;
@@ -251,7 +344,12 @@ void CommandProcessor::push_bytes(const uint8_t* data, size_t len, Transport tra
       } else if (_line_len > 0) {
         if (_line[_line_len - 1] == '\r') --_line_len;
         _line[_line_len] = '\0';
-        if (_line_len > 0) handle_line(_line, _line_len);
+        if (_line_len > 0) {
+          Origin origin;
+          if (_line_transport == Transport::Radio) origin.link = LINK_TCP;  // strictest radio rules
+          handle_line(_line, _line_len, origin);
+          crypto_wipe(_line, sizeof(_line));  // a wifi_set line carries the network key
+        }
       }
       _line_len = 0;
     } else if (!_discarding) {
@@ -273,7 +371,8 @@ void CommandProcessor::on_host_session(bool connected) {
     _line_len = 0;
     _discarding = false;
   }
-  if (_pending.active) {
+  // A pairing begun over USB is bound to that USB session; one begun over BLE is not.
+  if (_pending.active && _pending.link == LINK_USB) {
     crypto_wipe(&_pending, sizeof(_pending));
     emit_event("pair_cancelled");
   }
@@ -281,6 +380,40 @@ void CommandProcessor::on_host_session(bool connected) {
     crypto_wipe(&_reset, sizeof(_reset));
     emit_event("reset_cancelled");
   }
+}
+
+void CommandProcessor::on_link_closed(uint8_t link) {
+  if (link == LINK_USB) return;
+  if (_pending.active && _pending.link == link) {
+    crypto_wipe(&_pending, sizeof(_pending));
+    emit_event("pair_cancelled");
+  }
+}
+
+const uint8_t* CommandProcessor::pairing_key(int slot) const {
+  if (slot < 0 || slot >= static_cast<int>(MAX_PAIRINGS) || !_pairings[slot].used) return nullptr;
+  return _pairings[slot].key;
+}
+
+bool CommandProcessor::pairing_valid(int slot, const uint8_t host_pub[32]) const {
+  if (slot < 0 || slot >= static_cast<int>(MAX_PAIRINGS) || !_pairings[slot].used) return false;
+  return constant_time_equal(_pairings[slot].host_pub, host_pub, 32);
+}
+
+void CommandProcessor::handle_radio_line(const Origin& origin, const char* line, size_t len) {
+  _reply_link = origin.link;
+  if (len == 0) return;
+  if (len > MAX_COMMAND_LINE) {
+    ++_rx;
+    ++_rejected;
+    respond_error(0, "", "line_too_long", CODE_INVALID_PARAMETER);
+    return;
+  }
+  char buffer[MAX_COMMAND_LINE + 1];
+  std::memcpy(buffer, line, len);
+  buffer[len] = '\0';
+  handle_line(buffer, len, origin);
+  crypto_wipe(buffer, sizeof(buffer));
 }
 
 void CommandProcessor::reset_all_pairings() {
@@ -309,7 +442,8 @@ bool CommandProcessor::verify_mac(const char* line, size_t len, const uint8_t ke
   return ok;
 }
 
-void CommandProcessor::handle_line(char* line, size_t len) {
+void CommandProcessor::handle_line(char* line, size_t len, const Origin& origin) {
+  _reply_link = origin.link;
   ++_rx;
   JsonDocument doc;
   // const input forces ArduinoJson's copy mode so the raw bytes stay intact for MAC checks.
@@ -340,15 +474,27 @@ void CommandProcessor::handle_line(char* line, size_t len) {
     respond_error(id, "", "unknown_op", CODE_INVALID_PARAMETER);
     return;
   }
-  if (usb_only(op) && _line_transport != Transport::Usb) {
+  if (usb_only(op) && origin.link != LINK_USB) {
     ++_rejected;
     respond_error(id, op, "usb_required", CODE_SIGNATURE_INVALID);
+    return;
+  }
+  if ((pairing_op(op) || provisioning_op(op)) && origin.link == LINK_TCP) {
+    ++_rejected;
+    respond_error(id, op, "usb_or_ble_required", CODE_SIGNATURE_INVALID);
+    return;
+  }
+  if (origin.link != LINK_USB && origin.auth != LinkAuth::Session && !open_radio_op(op)) {
+    // A radio peer that has not proven a pairing key gets info and the start of pairing only.
+    ++_rejected;
+    respond_error(id, op, "session_required", CODE_SIGNATURE_INVALID);
     return;
   }
   const JsonObjectConst args = command["args"].as<JsonObjectConst>();
   const uint32_t now = _platform.now_ms();
   char buffer[MAX_RESPONSE_LINE];
   const char* mode = confirm_mode_name(_state.confirm_mode);
+  const bool session = origin.auth == LinkAuth::Session;
 
   if (std::strcmp(op, "ping") == 0) {
     std::snprintf(buffer, sizeof(buffer), "{\"uptime_ms\":%lu}", static_cast<unsigned long>(now));
@@ -361,11 +507,16 @@ void CommandProcessor::handle_line(char* line, size_t len) {
     std::snprintf(buffer, sizeof(buffer),
                   "{\"device\":\"nano-rp2040-connect\",\"firmware\":\"%s\",\"commands\":%u,"
                   "\"ops\":%s,\"device_pub\":\"%s\",\"paired_hosts\":%u,"
-                  "\"pairing_persistence\":\"ram\",\"radios\":\"disabled\",\"rng\":\"%s\","
-                  "\"confirm_mode\":\"%s\",\"pairing_transport\":\"usb\"}",
+                  "\"pairing_persistence\":\"ram\",\"radios\":\"%s\",\"rng\":\"%s\","
+                  "\"confirm_mode\":\"%s\",\"pairing_transport\":\"%s\",\"board\":\"%s\","
+                  "\"radio\":\"%s\",\"radio_mode\":\"%s\",\"wifi\":\"%s\"}",
                   FIRMWARE_VERSION, static_cast<unsigned>(COMMAND_PROTOCOL_VERSION), OPS_JSON,
                   pub_hex, static_cast<unsigned>(pairing_count()),
-                  _state.rng_healthy ? "ok" : "unavailable", mode);
+                  _state.radio_present ? "ble+wifi" : "disabled",
+                  _state.rng_healthy ? "ok" : "unavailable", mode,
+                  _state.radio_present ? "usb+ble" : "usb", _state.board_id,
+                  radio_active_name(_state.radio_active),
+                  radio_mode_name(static_cast<RadioMode>(_state.radio.mode)), wifi_label(_state));
     respond_ok(id, op, buffer);
     return;
   }
@@ -402,10 +553,17 @@ void CommandProcessor::handle_line(char* line, size_t len) {
     return;
   }
   if (std::strcmp(op, "pair_cancel") == 0) {
-    // Cancels whatever confirmation is pending: a pairing or a pairing reset.
-    const bool was_active = _pending.active || _reset.active;
-    crypto_wipe(&_pending, sizeof(_pending));
-    crypto_wipe(&_reset, sizeof(_reset));
+    // Cancels whatever confirmation is pending: a pairing or a pairing reset. A radio link can
+    // cancel only the pairing it began itself.
+    bool was_active = false;
+    if (origin.link == LINK_USB) {
+      was_active = _pending.active || _reset.active;
+      crypto_wipe(&_pending, sizeof(_pending));
+      crypto_wipe(&_reset, sizeof(_reset));
+    } else if (_pending.active && _pending.link == origin.link) {
+      was_active = true;
+      crypto_wipe(&_pending, sizeof(_pending));
+    }
     std::snprintf(buffer, sizeof(buffer), "{\"cancelled\":%s}", was_active ? "true" : "false");
     respond_ok(id, op, buffer);
     return;
@@ -461,6 +619,12 @@ void CommandProcessor::handle_line(char* line, size_t len) {
       respond_error(id, op, "bad_args", CODE_INVALID_PARAMETER);
       return;
     }
+    if (origin.link != LINK_USB && !_window_open) {
+      // BLE pairing needs the user to open it first by holding the board face down.
+      ++_rejected;
+      respond_error(id, op, "pair_window_closed", CODE_NOT_READY);
+      return;
+    }
     if (_reset.active || _pending.active) {
       ++_rejected;
       respond_error(id, op, "busy", CODE_BUSY);
@@ -489,6 +653,8 @@ void CommandProcessor::handle_line(char* line, size_t len) {
     _pending.active = true;
     _pending.started_ms = now;
     _pending.session = _session;
+    _pending.link = origin.link;
+    if (origin.link != LINK_USB) _window_open = false;  // one pairing per opening
     std::memcpy(_pending.host_pub, host_pub, 32);
     derive_key(shared, host_pub, _device_pub, _pending.key);
     crypto_wipe(shared, sizeof(shared));
@@ -501,25 +667,31 @@ void CommandProcessor::handle_line(char* line, size_t len) {
                   "{\"device_pub\":\"%s\",\"code\":\"%06lu\",\"pair_nonce\":\"%s\","
                   "\"confirm\":\"%s\",\"hold_ms\":%lu,\"timeout_ms\":%lu}",
                   pub_hex, static_cast<unsigned long>(comparison_code(host_pub, _device_pub)),
-                  nonce_hex, mode, static_cast<unsigned long>(PAIR_GESTURE_MS),
+                  nonce_hex, origin.link == LINK_USB ? mode : "face_down",
+                  static_cast<unsigned long>(PAIR_GESTURE_MS),
                   static_cast<unsigned long>(PAIRING_TIMEOUT_MS));
     respond_ok(id, op, buffer);
     return;
   }
 
-  // Remaining operations are authenticated: they carry "host", "nonce" and a trailing "mac".
-  uint8_t host_pub[32];
-  uint8_t nonce[16];
-  if (!read_hex_field(command["host"], host_pub, sizeof(host_pub)) ||
-      !read_hex_field(command["nonce"], nonce, sizeof(nonce))) {
-    ++_rejected;
-    respond_error(id, op, "unauthorized", CODE_SIGNATURE_INVALID);
-    return;
+  // Remaining operations are authenticated. On USB (and for pair_confirm anywhere) they carry
+  // "host", "nonce" and a trailing "mac"; on a radio link the session handshake already proved
+  // the pairing key and every frame is authenticated, so none of that is needed.
+  uint8_t host_pub[32] = {};
+  uint8_t nonce[16] = {};
+  if (std::strcmp(op, "pair_confirm") == 0 || !session) {
+    if (!read_hex_field(command["host"], host_pub, sizeof(host_pub)) ||
+        !read_hex_field(command["nonce"], nonce, sizeof(nonce))) {
+      ++_rejected;
+      respond_error(id, op, "unauthorized", CODE_SIGNATURE_INVALID);
+      return;
+    }
   }
 
   if (std::strcmp(op, "pair_confirm") == 0) {
-    if (!_pending.active || _pending.session != _session ||
-        !constant_time_equal(_pending.host_pub, host_pub, 32) ||
+    const bool same_origin =
+        _pending.link == origin.link && (origin.link != LINK_USB || _pending.session == _session);
+    if (!_pending.active || !same_origin || !constant_time_equal(_pending.host_pub, host_pub, 32) ||
         !constant_time_equal(_pending.nonce, nonce, sizeof(nonce))) {
       ++_rejected;
       respond_error(id, op, "no_pending_pairing", CODE_INVALID_STATE);
@@ -533,8 +705,9 @@ void CommandProcessor::handle_line(char* line, size_t len) {
       return;
     }
     // Host mode: this MAC-proven request, sent only after the user confirmed in Studio, is the
-    // confirmation. Face-down mode additionally needs the physical hold first.
-    if (_state.confirm_mode == ConfirmMode::FaceDown && !_pending.confirmed) {
+    // confirmation. Face-down mode, and every pairing begun over BLE, also need the physical hold.
+    if ((_state.confirm_mode == ConfirmMode::FaceDown || _pending.link != LINK_USB) &&
+        !_pending.confirmed) {
       ++_rejected;
       respond_error(id, op, "confirm_required", CODE_NOT_READY);
       return;
@@ -565,26 +738,37 @@ void CommandProcessor::handle_line(char* line, size_t len) {
     return;
   }
 
-  const int slot = find_pairing(host_pub);
-  if (slot < 0) {
-    ++_rejected;
-    respond_error(id, op, "not_paired", CODE_NOT_READY);
-    return;
-  }
-  // One verification attempt per challenge: consume it before checking anything else.
-  const bool challenge_ok = _challenge.active &&
-                            !elapsed(now, _challenge.issued_ms, CHALLENGE_TTL_MS) &&
-                            constant_time_equal(_challenge.nonce, nonce, sizeof(nonce));
-  crypto_wipe(&_challenge, sizeof(_challenge));
-  if (!challenge_ok) {
-    ++_rejected;
-    respond_error(id, op, "stale_challenge", CODE_TIMEOUT);
-    return;
-  }
-  if (!verify_mac(line, len, _pairings[slot].key)) {
-    ++_rejected;
-    respond_error(id, op, "unauthorized", CODE_SIGNATURE_INVALID);
-    return;
+  int slot = -1;
+  if (session) {
+    // The link's own handshake is the proof; make sure the pairing it used is still there.
+    slot = origin.slot;
+    if (slot < 0 || slot >= static_cast<int>(MAX_PAIRINGS) || !_pairings[slot].used) {
+      ++_rejected;
+      respond_error(id, op, "not_paired", CODE_NOT_READY);
+      return;
+    }
+  } else {
+    slot = find_pairing(host_pub);
+    if (slot < 0) {
+      ++_rejected;
+      respond_error(id, op, "not_paired", CODE_NOT_READY);
+      return;
+    }
+    // One verification attempt per challenge: consume it before checking anything else.
+    const bool challenge_ok = _challenge.active &&
+                              !elapsed(now, _challenge.issued_ms, CHALLENGE_TTL_MS) &&
+                              constant_time_equal(_challenge.nonce, nonce, sizeof(nonce));
+    crypto_wipe(&_challenge, sizeof(_challenge));
+    if (!challenge_ok) {
+      ++_rejected;
+      respond_error(id, op, "stale_challenge", CODE_TIMEOUT);
+      return;
+    }
+    if (!verify_mac(line, len, _pairings[slot].key)) {
+      ++_rejected;
+      respond_error(id, op, "unauthorized", CODE_SIGNATURE_INVALID);
+      return;
+    }
   }
 
   if (std::strcmp(op, "unpair") == 0) {
@@ -649,6 +833,81 @@ void CommandProcessor::handle_line(char* line, size_t len) {
     respond_ok(id, op, buffer);
     return;
   }
+  if (std::strcmp(op, "wifi_set") == 0) {
+    const char* ssid = args["ssid"].as<const char*>();
+    const char* psk = args["psk"].as<const char*>();
+    if (!valid_ssid(ssid) || !valid_psk(psk)) {
+      ++_rejected;
+      respond_error(id, op, "bad_args", CODE_INVALID_PARAMETER);
+      return;
+    }
+    RadioSettings next = _state.radio;
+    next.wifi_configured = 1;
+    std::memset(next.ssid, 0, sizeof(next.ssid));
+    std::memset(next.psk, 0, sizeof(next.psk));
+    std::memcpy(next.ssid, ssid, std::strlen(ssid));
+    std::memcpy(next.psk, psk, std::strlen(psk));
+    _state.radio = next;
+    ++_state.radio_rev;
+    // The key is never echoed, logged or counted: only whether it was kept.
+    const bool persisted = _platform.save_radio(_state.radio);
+    crypto_wipe(&next, sizeof(next));
+    std::snprintf(buffer, sizeof(buffer), "{\"configured\":true,\"persisted\":%s,\"mode\":\"%s\"}",
+                  persisted ? "true" : "false",
+                  radio_mode_name(static_cast<RadioMode>(_state.radio.mode)));
+    respond_ok(id, op, buffer);
+    return;
+  }
+  if (std::strcmp(op, "wifi_clear") == 0) {
+    RadioSettings next = _state.radio;
+    next.wifi_configured = 0;
+    std::memset(next.ssid, 0, sizeof(next.ssid));
+    std::memset(next.psk, 0, sizeof(next.psk));
+    _state.radio = next;
+    ++_state.radio_rev;
+    const bool persisted = _platform.save_radio(_state.radio);
+    std::snprintf(buffer, sizeof(buffer), "{\"configured\":false,\"persisted\":%s}",
+                  persisted ? "true" : "false");
+    respond_ok(id, op, buffer);
+    return;
+  }
+  if (std::strcmp(op, "wifi_status") == 0) {
+    const uint32_t ip = _state.wifi_ip;
+    std::snprintf(buffer, sizeof(buffer),
+                  "{\"configured\":%s,\"ssid\":\"%s\",\"state\":\"%s\",\"ip\":\"%u.%u.%u.%u\","
+                  "\"rssi\":%d,\"radio\":\"%s\",\"radio_mode\":\"%s\"}",
+                  _state.radio.wifi_configured ? "true" : "false",
+                  _state.radio.wifi_configured ? _state.radio.ssid : "",
+                  wifi_label(_state), static_cast<unsigned>((ip >> 24) & 0xFF),
+                  static_cast<unsigned>((ip >> 16) & 0xFF), static_cast<unsigned>((ip >> 8) & 0xFF),
+                  static_cast<unsigned>(ip & 0xFF), static_cast<int>(_state.wifi_rssi),
+                  radio_active_name(_state.radio_active),
+                  radio_mode_name(static_cast<RadioMode>(_state.radio.mode)));
+    respond_ok(id, op, buffer);
+    return;
+  }
+  if (std::strcmp(op, "radio_set") == 0) {
+    const char* requested = args["mode"].as<const char*>();
+    RadioMode next;
+    if (requested != nullptr && std::strcmp(requested, "auto") == 0) {
+      next = RadioMode::Auto;
+    } else if (requested != nullptr && std::strcmp(requested, "ble") == 0) {
+      next = RadioMode::Ble;
+    } else if (requested != nullptr && std::strcmp(requested, "wifi") == 0) {
+      next = RadioMode::Wifi;
+    } else {
+      ++_rejected;
+      respond_error(id, op, "bad_args", CODE_INVALID_PARAMETER);
+      return;
+    }
+    _state.radio.mode = static_cast<uint8_t>(next);
+    ++_state.radio_rev;
+    const bool persisted = _platform.save_radio(_state.radio);
+    std::snprintf(buffer, sizeof(buffer), "{\"mode\":\"%s\",\"persisted\":%s}",
+                  radio_mode_name(next), persisted ? "true" : "false");
+    respond_ok(id, op, buffer);
+    return;
+  }
   if (std::strcmp(op, "set_stream") == 0) {
     const JsonVariantConst enabled = args["enabled"];
     const JsonVariantConst rate = args["rate_hz"];
@@ -680,9 +939,30 @@ void CommandProcessor::handle_line(char* line, size_t len) {
 void CommandProcessor::on_accel_z(float az_g) {
   const uint32_t now = _platform.now_ms();
   const bool face_down = az_g <= FACE_DOWN_Z_G;
+  // Radio pairing opens only on a deliberate hold: a board that merely lies face down is not
+  // enough, and the hold has to be repeated (after a release) to confirm the pairing it opened.
+  if (!face_down) {
+    _arm_face_down = false;
+    _arm_spent = false;
+  } else if (!_state.radio_present || _arm_spent || _window_open || _pending.active ||
+             _reset.active) {
+    _arm_face_down = false;
+  } else if (!_arm_face_down) {
+    _arm_face_down = true;
+    _arm_since_ms = now;
+  } else if (elapsed(now, _arm_since_ms, PAIR_GESTURE_MS)) {
+    _arm_spent = true;
+    _arm_face_down = false;
+    _window_open = true;
+    _window_started_ms = now;
+    emit_event("radio_pairing_open");
+  }
   if (_pending.active && !_pending.confirmed) {
     if (!face_down) {
       _pending.face_down = false;
+      _pending.released = true;
+    } else if (_pending.link != LINK_USB && !_pending.released) {
+      // Still the hold that opened radio pairing: it must be released and repeated.
     } else if (!_pending.face_down) {
       _pending.face_down = true;
       _pending.face_down_since = now;
@@ -709,6 +989,10 @@ void CommandProcessor::tick() {
   if (_challenge.active && elapsed(now, _challenge.issued_ms, CHALLENGE_TTL_MS)) {
     crypto_wipe(&_challenge, sizeof(_challenge));
   }
+  if (_window_open && elapsed(now, _window_started_ms, RADIO_PAIR_WINDOW_MS)) {
+    _window_open = false;
+    emit_event("radio_pairing_closed");
+  }
   if (_pending.active && elapsed(now, _pending.started_ms, PAIRING_TIMEOUT_MS)) {
     crypto_wipe(&_pending, sizeof(_pending));
     emit_event("pair_expired");
@@ -726,7 +1010,7 @@ void CommandProcessor::respond_ok(uint32_t id, const char* op, const char* resul
                                     "\"result\":%s}",
                                     static_cast<unsigned long>(id), op, result_json);
   if (written > 0 && static_cast<size_t>(written) < sizeof(line)) {
-    _platform.write_line(line, static_cast<size_t>(written));
+    write_reply(line, static_cast<size_t>(written));
   } else {
     respond_error(id, op, "response_too_large", CODE_MEMORY_INSUFFICIENT);
   }
@@ -739,7 +1023,15 @@ void CommandProcessor::respond_error(uint32_t id, const char* op, const char* er
                                     "\"error\":\"%s\",\"code\":%d}",
                                     static_cast<unsigned long>(id), op, error, code);
   if (written > 0 && static_cast<size_t>(written) < sizeof(line)) {
-    _platform.write_line(line, static_cast<size_t>(written));
+    write_reply(line, static_cast<size_t>(written));
+  }
+}
+
+void CommandProcessor::write_reply(const char* line, size_t len) {
+  if (_reply_link == LINK_USB) {
+    _platform.write_line(line, len);
+  } else {
+    _platform.write_link_line(_reply_link, line, len);
   }
 }
 
@@ -748,7 +1040,9 @@ void CommandProcessor::emit_event(const char* event) {
   const int written =
       std::snprintf(line, sizeof(line), "{\"type\":\"event\",\"event\":\"%s\"}", event);
   if (written > 0 && static_cast<size_t>(written) < sizeof(line)) {
+    // Events carry no secrets: USB and every radio link hear them.
     _platform.write_line(line, static_cast<size_t>(written));
+    _platform.write_link_line(LINK_ALL, line, static_cast<size_t>(written));
   }
 }
 

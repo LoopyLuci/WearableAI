@@ -1,4 +1,4 @@
-// Kindle: readiness for the USB-host (OTG) test, building and installing the Wearables app
+// Mobile: phones, tablets and e-readers (Kindle is one device kind). Readiness for the USB-host (OTG) test, building and installing the Wearables app
 // (wearables-android, com.luci.wearables), wireless ADB and the post-test report, all over ADB.
 // Only the cable moves are left to you. MobileAgents is not the wearable host (ADR 0003).
 import { useCallback, useEffect, useState } from 'react';
@@ -19,7 +19,7 @@ interface DeviceReport {
   ready: boolean;
 }
 
-interface KindleStatus {
+interface MobileStatus {
   adb: string;
   devices: { serial: string; state: string; model: string | null; wireless: boolean }[];
   reports: DeviceReport[];
@@ -32,8 +32,8 @@ interface Apk {
   label: string;
 }
 
-export function KindlePanel({ active, wearablesPath }: { active: boolean; wearablesPath: string }) {
-  const [status, setStatus] = useState<KindleStatus | null>(null);
+export function MobilePanel({ active, wearablesPath }: { active: boolean; wearablesPath: string }) {
+  const [status, setStatus] = useState<MobileStatus | null>(null);
   const [apks, setApks] = useState<Apk[]>([]);
   const [apksLoaded, setApksLoaded] = useState(false);
   const [apk, setApk] = useState('');
@@ -47,7 +47,7 @@ export function KindlePanel({ active, wearablesPath }: { active: boolean; wearab
     setLoading(true);
     setError('');
     try {
-      const next = await invoke<KindleStatus>('kindle_status');
+      const next = await invoke<MobileStatus>('kindle_status');
       setStatus(next);
       setSerial((current) => (next.reports.some((r) => r.serial === current) ? current : next.reports[0]?.serial ?? ''));
       const found = await invoke<Apk[]>('kindle_find_apks', { projectPath: wearablesPath.trim() || null });
@@ -73,17 +73,17 @@ export function KindlePanel({ active, wearablesPath }: { active: boolean; wearab
   return (
     <div>
       <PanelHeader
-        title="Kindle"
-        subtitle="Checks the Kindle for the USB-host (OTG) test with the board, builds and installs the Wearables app, switches ADB to Wi-Fi so the Kindle’s USB port is free for the OTG adapter, and collects the test report."
+        title="Mobile"
+        subtitle="Checks a phone, tablet or e-reader (for example a Kindle Fire) for the USB-host (OTG) test with the board, builds and installs the Wearables app, switches ADB to Wi-Fi so the device’s USB port is free for the OTG adapter, and collects the test report."
         actions={<Button disabled={loading} onClick={() => void refresh()}>{loading ? 'Checking…' : 'Check again'}</Button>}
       />
       {error && <Notice tone="fail">{error}</Notice>}
-      <Card title="Tablet">
+      <Card title="Device">
         {!status ? (
           <span style={{ color: colors.muted }}>Checking…</span>
         ) : status.reports.length === 0 ? (
           <Notice tone="muted">
-            No Android device is connected over ADB. Connect the Kindle to this PC by USB with USB debugging enabled
+            No Android device is connected over ADB. Connect the phone, tablet or e-reader to this PC by USB with USB debugging enabled
             (Settings → Device Options → Developer Options).
           </Notice>
         ) : (
@@ -96,7 +96,7 @@ export function KindlePanel({ active, wearablesPath }: { active: boolean; wearab
               </select>
             )}
             {report && (
-              <div style={{ display: 'grid', gridTemplateColumns: 'max-content 1fr', gap: '4px 16px', fontSize: 14 }} data-testid="kindle-report">
+              <div style={{ display: 'grid', gridTemplateColumns: 'max-content 1fr', gap: '4px 16px', fontSize: 14 }} data-testid="mobile-report">
                 <span style={{ color: colors.muted }}>Device</span>
                 <span>{report.model} · Android {report.androidRelease} (API {report.api}) · {report.serial}</span>
                 <span style={{ color: colors.muted }}>USB host (OTG)</span>
@@ -146,18 +146,18 @@ export function KindlePanel({ active, wearablesPath }: { active: boolean; wearab
       <Card title="OTG test">
         <ol style={{ fontSize: 14, lineHeight: 1.7, marginTop: 0 }}>
           <li>
-            Optional, to watch the Kindle from Studio while the OTG adapter holds its only USB port: <Button disabled={job.running || !report?.wifiIp} onClick={() => setConfirmWireless(true)}>Switch ADB to Wi-Fi…</Button>{' '}
-            {!report?.wifiIp && <span style={{ color: colors.muted, fontSize: 12 }}>(the Kindle needs to be on Wi-Fi)</span>}
+            Optional, to watch the device from Studio while the OTG adapter holds its only USB port: <Button disabled={job.running || !report?.wifiIp} onClick={() => setConfirmWireless(true)}>Switch ADB to Wi-Fi…</Button>{' '}
+            {!report?.wifiIp && <span style={{ color: colors.muted, fontSize: 12 }}>(the device needs to be on Wi-Fi)</span>}
           </li>
-          <li><strong>You:</strong> unplug the Kindle from the PC (ADB over USB drops here), plug the OTG adapter into the Kindle and the board into the adapter.</li>
-          <li><strong>You:</strong> when the Kindle asks, allow Wearables to use the board (tick “Always”). Wearables opens and starts streaming by itself.</li>
+          <li><strong>You:</strong> unplug the device from the PC (ADB over USB drops here), plug the OTG adapter into the device and the board into the adapter.</li>
+          <li><strong>You:</strong> when the device asks, allow Wearables to use the board (tick “Always”). Wearables opens and starts streaming by itself.</li>
           <li>
-            After moving the board and the Kindle back to the PC, collect the result: <Button disabled={job.running || !report} onClick={() => void job.start('kindle_collect_report', { serial })}>Collect report</Button>
+            After moving the board and the device back to the PC, collect the result: <Button disabled={job.running || !report} onClick={() => void job.start('kindle_collect_report', { serial })}>Collect report</Button>
           </li>
         </ol>
         <div style={{ color: colors.muted, fontSize: 12 }}>The cable moves and the Android permission prompt are the only steps Studio cannot do for you.</div>
       </Card>
-      <ConfirmDialog open={confirmInstall} title="Install Wearables on the Kindle?" confirmLabel="Install" onCancel={() => setConfirmInstall(false)} onConfirm={() => {
+      <ConfirmDialog open={confirmInstall} title="Install Wearables on this device?" confirmLabel="Install" onCancel={() => setConfirmInstall(false)} onConfirm={() => {
         setConfirmInstall(false);
         void job.start('kindle_install', { serial, apkPath: apk });
       }}>
@@ -167,7 +167,7 @@ export function KindlePanel({ active, wearablesPath }: { active: boolean; wearab
         setConfirmWireless(false);
         void job.start('kindle_wireless_adb', { serial });
       }}>
-        The Kindle starts accepting ADB on port 5555 of its Wi-Fi address ({report?.wifiIp}) until it restarts, so Studio can still reach it while its USB port holds the OTG adapter.
+        The device starts accepting ADB on port 5555 of its Wi-Fi address ({report?.wifiIp}) until it restarts, so Studio can still reach it while its USB port holds the OTG adapter.
       </ConfirmDialog>
     </div>
   );

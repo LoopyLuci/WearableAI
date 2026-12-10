@@ -6,7 +6,7 @@
 
 - A USB OTG adapter for the Kindle's port (USB-C OTG adapter for the KFTRWI). Optionally use a powered OTG hub, so the Arduino doesn't draw from the Kindle's battery.
 - The Arduino's USB cable.
-- The Wearables debug build installed on the Kindle. In Studio's **Kindle** tab press **Build the Wearables app**, then **Install and open Wearables...** while the Kindle is on ADB. No terminal is needed.
+- The Wearables debug build installed on the Kindle. In Studio's **Mobile** tab press **Build the Wearables app**, then **Install and open Wearables...** while the Kindle is on ADB. No terminal is needed.
 
 ## Steps
 
@@ -37,7 +37,7 @@
 
 ## Run record
 
-### 2026-12-06, about 6:30-6:38 PM ET: preparation through Studio's Kindle tab
+### 2026-12-06, about 6:30-6:38 PM ET: preparation through Studio's Mobile tab
 
 | Check | Result |
 |---|---|

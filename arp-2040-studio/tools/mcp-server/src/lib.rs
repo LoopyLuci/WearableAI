@@ -15,7 +15,7 @@ pub enum Transport {
 }
 
 #[derive(Parser, Default)]
-#[command(name = "arp-2040-mcp", about = "ARP-2040 Studio MCP Server", version)]
+#[command(name = "arp-2040-mcp", about = "WearableAI Studio MCP Server", version)]
 pub struct Args {
     #[arg(long, value_enum, default_value_t = Transport::Stdio)]
     pub transport: Transport,

@@ -163,7 +163,7 @@ pub fn tool_overview(app: &AppHandle) -> Vec<ToolInfo> {
             path: adb.as_ref().map(|(p, _)| p.display().to_string()),
             source: adb.as_ref().map(|(_, s)| (*s).to_owned()),
             installable: false,
-            detail: "Talks to the Kindle (install the Android platform-tools if missing).".into(),
+            detail: "Talks to Android phones, tablets and e-readers (install the Android platform-tools if missing).".into(),
         },
     ]
 }

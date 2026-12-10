@@ -80,6 +80,15 @@ Binary version negotiation is not implemented: `VERSION_ANNOUNCE` and `VERSION_A
   commands require a USB pairing confirmed by a physical gesture, a single-use
   challenge and a BLAKE2b MAC (see command-protocol.md). Records are not
   encrypted, so treat access to the USB port as physical access.
+- **Radios, firmware 0.5.0:** BLE and Wi-Fi are available, but the stock libraries'
+  link security is not relied on. Both carry the application-level radio session
+  of `radio-protocol.md`: a mutual BLAKE2b challenge/response with the pairing
+  key, then ChaCha20-Poly1305 on every frame with strict counters. Unpaired radio
+  peers can only run `info`, `ping` and the pairing ops, pairing over BLE needs a
+  face-down hold, and Wi-Fi can neither pair nor be provisioned. The notes in the
+  next three bullets describe the library limits that led to this design; they
+  are why the application layer does its own authentication and encryption. Not
+  yet validated on a board (see `radio-protocol.md`).
 - The Nano RP2040 Connect's Wi-Fi/BLE libraries are dependencies, not proof of
   secure transport support. The pinned ArduinoBLE dependency exposes pairing
   and encrypted-attribute APIs, but the current firmware adapter does not create

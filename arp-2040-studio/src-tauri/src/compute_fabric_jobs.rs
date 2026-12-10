@@ -627,6 +627,64 @@ pub async fn fetch_wearables(
     Ok(json!({"endpoint": endpoint, "devices": devices, "states": states}))
 }
 
+/// Seconds a node keeps the port closed after `wearable.release` (the contract allows 5..600).
+const RELEASE_SECONDS: u64 = 300;
+
+/// Best effort before flashing: ask the fabric to close the USB port of every wearable it holds
+/// (`wearable.release {id, seconds}`). Returns the ids that were released; failures are ignored
+/// because the fabric may be off or may not hold the board at all.
+pub async fn release_wearables(
+    client: &Client,
+    endpoint: &str,
+    token: Option<&str>,
+) -> Vec<String> {
+    let Ok(all) = call_mutating(
+        client,
+        endpoint,
+        token,
+        "devices.list",
+        &json!({"fabric": true}),
+    )
+    .await
+    else {
+        return Vec::new();
+    };
+    let ids: Vec<String> = all
+        .get("wearable")
+        .and_then(Value::as_array)
+        .map(|devices| {
+            devices
+                .iter()
+                .filter(|d| d.get("connected").and_then(Value::as_bool) != Some(false))
+                .filter_map(|d| d.get("id").and_then(Value::as_str).map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut released = Vec::new();
+    for id in ids {
+        let args = json!({"id": id, "seconds": RELEASE_SECONDS});
+        if call_mutating(client, endpoint, token, "wearable.release", &args)
+            .await
+            .is_ok()
+        {
+            released.push(id);
+        }
+    }
+    released
+}
+
+/// Synchronous wrapper for the flash job: a missing or invalid URL or an unreachable fabric just
+/// means nothing was released.
+pub fn release_for_flashing(base_url: &str) -> Vec<String> {
+    let Ok(endpoint) = normalize_endpoint(base_url) else {
+        return Vec::new();
+    };
+    let Ok(client) = compute_fabric_client() else {
+        return Vec::new();
+    };
+    tauri::async_runtime::block_on(release_wearables(&client, &endpoint, cf_token().as_deref()))
+}
+
 #[tauri::command]
 pub async fn compute_fabric_wearables(base_url: String) -> Result<Value, String> {
     let endpoint = normalize_endpoint(&base_url)?;
@@ -1154,5 +1212,69 @@ mod tests {
         assert!(seen[1].contains(r#"{"entity_id":["sensor.arp_accel_x"]}"#));
         assert_eq!(out["devices"][0]["id"], "w1");
         assert_eq!(out["states"][0]["state"], "0.98");
+    }
+
+    #[test]
+    fn releases_connected_wearables_for_flashing() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let replies = [
+            r#"{"ok":true,"result":{"wearable":[{"id":"w1"},{"id":"w2","connected":false}]}}"#,
+            r#"{"ok":true,"result":{"released":true}}"#,
+        ];
+        let server = thread::spawn(move || {
+            let mut seen = Vec::new();
+            for reply in replies {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut request = Vec::new();
+                let mut chunk = [0_u8; 1024];
+                loop {
+                    let count = stream.read(&mut chunk).unwrap();
+                    request.extend_from_slice(&chunk[..count]);
+                    let text = String::from_utf8_lossy(&request).to_string();
+                    if let Some(end) = text.find("\r\n\r\n") {
+                        let length = text[..end]
+                            .to_ascii_lowercase()
+                            .lines()
+                            .find_map(|l| {
+                                l.strip_prefix("content-length: ")
+                                    .map(|v| v.trim().parse::<usize>().unwrap())
+                            })
+                            .unwrap_or(0);
+                        if request.len() >= end + 4 + length {
+                            break;
+                        }
+                    }
+                }
+                seen.push(String::from_utf8_lossy(&request).to_string());
+                stream
+                    .write_all(
+                        format!(
+                            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}",
+                            reply.len()
+                        )
+                        .as_bytes(),
+                    )
+                    .unwrap();
+            }
+            seen
+        });
+        let released = tauri::async_runtime::block_on(release_wearables(
+            &compute_fabric_client().unwrap(),
+            &format!("http://127.0.0.1:{port}"),
+            None,
+        ));
+        let seen = server.join().unwrap();
+        assert_eq!(released, vec!["w1"]);
+        assert!(seen[1]
+            .to_ascii_lowercase()
+            .contains("post /api/v1/wearable.release"));
+        assert!(seen[1].contains(r#""id":"w1""#) && seen[1].contains(r#""seconds":300"#));
+    }
+
+    #[test]
+    fn release_for_flashing_ignores_bad_or_unreachable_fabric() {
+        assert!(release_for_flashing("not a url").is_empty());
+        assert!(release_for_flashing("http://127.0.0.1:9").is_empty());
     }
 }

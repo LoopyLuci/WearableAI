@@ -1,4 +1,4 @@
-"""Hardware validation of the ARP-2040 command channel v1 on a real Nano RP2040 Connect (firmware 0.2.x to 0.4.x).
+"""Hardware validation of the ARP-2040 command channel v1 on a real Nano RP2040 Connect (firmware 0.2.x to 0.5.x).
 
 Firmware 0.3.0 and later confirm pairing in Studio by default (`confirm_mode:"host"`), and 0.2.x required the
 face-down gesture. The script reads `confirm_mode` from `info` and checks whichever applies; on 0.4.x it also
@@ -94,7 +94,7 @@ class Board:
         return False
 
 
-SUPPORTED_FIRMWARE_PREFIXES = ("0.2.", "0.3.", "0.4.")
+SUPPORTED_FIRMWARE_PREFIXES = ("0.2.", "0.3.", "0.4.", "0.5.")
 
 
 def firmware_supported(version) -> bool:
@@ -152,10 +152,16 @@ def phase_a(b: Board) -> None:
     check("ping", r.get("ok") is True and isinstance(r.get("result", {}).get("uptime_ms"), int), str(r.get("result")))
     info = b.command("info")
     res = info.get("result", {})
-    check("info: firmware 0.2.x-0.4.x, commands 1, rng ok, radios disabled, RAM-only pairings, 0 paired",
+    # 0.2.x-0.4.x never have radios; 0.5.x reports "ble+wifi" when the radio is present, else "disabled".
+    radios_ok = res.get("radios") == "disabled" or (firmware_minor(res.get("firmware")) >= (0, 5) and res.get("radios") == "ble+wifi")
+    check("info: firmware 0.2.x-0.5.x, commands 1, rng ok, radios disabled (or ble+wifi on 0.5.x), RAM-only pairings, 0 paired",
           info.get("ok") is True and firmware_supported(res.get("firmware")) and res.get("commands") == 1 and res.get("rng") == "ok"
-          and res.get("radios") == "disabled" and res.get("pairing_persistence") == "ram" and res.get("paired_hosts") == 0
+          and radios_ok and res.get("pairing_persistence") == "ram" and res.get("paired_hosts") == 0
           and len(res.get("device_pub", "")) == 64, json.dumps({k: res.get(k) for k in ("firmware", "rng", "radios", "paired_hosts")}))
+    if res.get("radios") == "ble+wifi":
+        check("info (radio present): reports radio, radio_mode and wifi state fields",
+              all(isinstance(res.get(k), str) for k in ("radio", "radio_mode", "wifi")),
+              json.dumps({k: res.get(k) for k in ("radio", "radio_mode", "wifi")}))
     st = b.command("status")
     sres = st.get("result", {})
     check("status: IMU ready, streaming at 20 Hz, nothing pending",
@@ -324,7 +330,7 @@ def main() -> int:
     version = (board.command("info").get("result") or {}).get("firmware")
     if not firmware_supported(version):
         board.ser.close()
-        print(f"The board runs firmware {version}; this script validates 0.2.x to 0.4.x only. Use Studio's Validation panel.")
+        print(f"The board runs firmware {version}; this script validates 0.2.x to 0.5.x only. Use Studio's Validation panel.")
         return 2
     try:
         phase_a(board)

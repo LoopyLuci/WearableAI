@@ -188,7 +188,7 @@ Effort ranges are **person-weeks** and include implementation, review, tests, an
 ### Phase 0 — Baseline and product contract (1–2 person-weeks)
 
 - Record all current dirty-worktree changes and establish clean CI baselines without altering them.
-- Decided (ADR 0003): the supported Android app is the dedicated Wearables app (MobileAgents and ModelMistress are routers it can use) and the wearable desktop/web shell is ARP-2040 Studio. Keep ModelMistress's own UIs and Android app as separate products.
+- Decided (ADR 0003): the supported Android app is the dedicated Wearables app (MobileAgents and ModelMistress are routers it can use) and the wearable desktop/web shell is WearableAI Studio. Keep ModelMistress's own UIs and Android app as separate products.
 - Inventory all existing MCP/dashboard/firmware operations against what the device truly implements. Mark each supported, stubbed, experimental, or planned.
 - Decide initial vertical slice: IMU identity/config/sample stream over USB serial, then a host chart. Do not start with general AI, mesh, OTA, or online learning.
 - Publish scope, compatibility, data policy, and “not supported yet” states.

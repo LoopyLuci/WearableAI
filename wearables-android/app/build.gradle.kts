@@ -54,6 +54,10 @@ android {
                 "arp2040.vectors",
                 rootProject.file("../arp-2040/tests/vectors/command_protocol_v1.json").absolutePath,
             )
+            it.systemProperty(
+                "arp2040.radio.vectors",
+                rootProject.file("../arp-2040/tests/vectors/radio_session_v1.json").absolutePath,
+            )
         }
     }
 }

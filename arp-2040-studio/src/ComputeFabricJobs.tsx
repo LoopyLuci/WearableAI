@@ -48,7 +48,7 @@ export function ComputeFabricJobs({
 }) {
   const [name, setName] = useState('studio-echo');
   const [kind, setKind] = useState<TaskKind>('echo');
-  const [text, setText] = useState('hello from ARP-2040 Studio');
+  const [text, setText] = useState('hello from WearableAI Studio');
   const [sleepMs, setSleepMs] = useState('1000');
   const [priority, setPriority] = useState('0');
   const [timeoutMs, setTimeoutMs] = useState('60000');

@@ -26,3 +26,19 @@ App-layer MAC authenticates commands, but telemetry and replies would still be p
 - Secure defaults are in place and tested on host (C++, Python, Rust) for the USB channel.
 - On the real board the RNG reports healthy and the on-board X25519/BLAKE2b comparison code matches the host's. Studio-confirmed pairing, reset, strict-mode switching and its persistence were validated on the board on 2026-12-06 (57 of 57, see `command-protocol.md`).
 - Trade-off of the default: any program on the PC that can open the board's USB serial port can pair while the user is not looking. Strict mode removes that by requiring physical presence. The face-down thresholds themselves have not been exercised by a person yet; strict mode is opt-in.
+
+## Addendum: radios (firmware 0.5.0)
+
+The radios are now on, behind the encrypted framing this ADR required first. The pairing key is the same one; no new key material is introduced.
+
+| Topic | Decision |
+|---|---|
+| Transport security | An application-layer session on BLE GATT and TCP: mutual BLAKE2b-256 proofs with the pairing key, per-direction keys, ChaCha20-Poly1305 per frame with a strictly increasing counter. Nothing relies on the NINA stack's link security. Detail: `arp-2040/docs/docs/radio-protocol.md` |
+| Pairing channel | USB, or BLE after a face-down hold opens a 60 s window (one `pair_begin` per window; `pair_confirm` needs a fresh hold). **Never Wi-Fi.** The board has no display, so a BLE pairing has no comparison step: its protection is physical presence only |
+| Unpaired radio peers | `info`, `ping` and the pairing ops only |
+| Reset and confirmation mode | USB only, as before |
+| Wi-Fi credentials | `wifi_set` and `wifi_clear` over USB (MAC) or a BLE session, never over Wi-Fi. Stored in flash in plain text; cleared by Clear device settings |
+| Stored pairings | Still RAM only. After a restart a host is refused (`REJECT` 1) and must pair again |
+
+Open: not yet validated on a board. See "What has not been tried on a board" in `radio-protocol.md`.
+

@@ -14,6 +14,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -22,6 +24,8 @@ import com.luci.wearables.data.CsvExport
 import com.luci.wearables.router.MobileAgentsGatewayContract
 import com.luci.wearables.router.ModelMistressContract
 import com.luci.wearables.service.LinkState
+import com.luci.wearables.ui.DeepLink
+import com.luci.wearables.ui.Destination
 import com.luci.wearables.ui.UiActions
 import com.luci.wearables.ui.WearablesRoot
 import com.luci.wearables.ui.theme.WearablesTheme
@@ -50,6 +54,9 @@ class MainActivity : ComponentActivity() {
         container.assist.refresh()
     }
 
+    /** Screen requested by a wearableai:// link; consumed by the root once it has switched. */
+    private var requested by mutableStateOf<Destination?>(null)
+
     private val notifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -63,7 +70,7 @@ class MainActivity : ComponentActivity() {
         )
         setContent {
             val settings by container.settings.state.collectAsStateWithLifecycle()
-            WearablesTheme(settings.theme) { WearablesRoot(container, actions) }
+            WearablesTheme(settings.theme) { WearablesRoot(container, actions, requested) { requested = null } }
         }
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -77,12 +84,12 @@ class MainActivity : ComponentActivity() {
                     else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 }
         }
-        handleIntent(intent, launch = true)
+        handleIntent(intent, launch = true, restored = savedInstanceState != null)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        handleIntent(intent, launch = false)
+        handleIntent(intent, launch = false, restored = false)
     }
 
     override fun onResume() {
@@ -90,7 +97,8 @@ class MainActivity : ComponentActivity() {
         container.session.refreshDevices()
     }
 
-    private fun handleIntent(intent: Intent?, launch: Boolean) {
+    private fun handleIntent(intent: Intent?, launch: Boolean, restored: Boolean) {
+        if (!restored && intent?.action == Intent.ACTION_VIEW) DeepLink.parse(intent.dataString)?.let { requested = it.destination }
         val attached = intent?.action == UsbManager.ACTION_USB_DEVICE_ATTACHED
         if (attached || (launch && container.settings.value.autoConnect)) container.session.connectBest()
     }

@@ -55,20 +55,21 @@ fun BoardScreen(container: AppContainer) {
     val caps by session.capabilities.collectAsStateWithLifecycle()
     val commands by session.commands.collectAsStateWithLifecycle()
     val pairing by session.pairing.collectAsStateWithLifecycle()
+    val viaBluetooth by session.viaBluetooth.collectAsStateWithLifecycle()
     val signals = LocalSignals.current
     var confirm by remember { mutableStateOf<String?>(null) }
 
     ScreenScaffold("Board", "Pairing and settings on the board itself") {
         if (link !is LinkState.Connected) {
             SectionCard("Not connected") {
-                EmptyState(Icons.Outlined.Key, "Connect the board first", "Pairing only works over USB, in the same session that starts it.")
+                EmptyState(Icons.Outlined.Key, "Connect the board first", "Pairing works over USB, or over Bluetooth after holding the board face down, in the same session that starts it.")
             }
             return@ScreenScaffold
         }
         if (caps?.commandsVersion == null) {
             SectionCard("Telemetry-only firmware") {
                 Banner(
-                    if (caps == null) "Waiting for the board to describe itself…" else "This firmware doesn't have the command channel. Flash 0.3.0 or newer from ARP-2040 Studio's Firmware tab.",
+                    if (caps == null) "Waiting for the board to describe itself…" else "This firmware doesn't have the command channel. Flash 0.3.0 or newer from WearableAI Studio's Firmware tab.",
                     signals.warn, Icons.Outlined.WarningAmber,
                 )
             }
@@ -115,7 +116,8 @@ fun BoardScreen(container: AppContainer) {
                     }
                 } else {
                     Text(
-                        if (info?.confirmMode == ConfirmMode.FaceDown) "Strict mode is on: after you confirm here, hold the board flat and face down."
+                        if (viaBluetooth) "Over Bluetooth the board always asks for the face-down hold: hold it flat and face down for about two seconds to open pairing, tap Pair, check the code, then release it and hold it again after you confirm."
+                        else if (info?.confirmMode == ConfirmMode.FaceDown) "Strict mode is on: after you confirm here, hold the board flat and face down."
                         else "You'll see a 6-digit code that this tablet checks against the board, then confirm here. No button presses on the board.",
                         style = MaterialTheme.typography.bodyMedium,
                     )
@@ -164,7 +166,7 @@ fun BoardScreen(container: AppContainer) {
                 }
                 Switch(
                     checked = info?.confirmMode == ConfirmMode.FaceDown,
-                    enabled = commands.paired && !commands.busy,
+                    enabled = commands.paired && !commands.busy && !viaBluetooth,
                     onCheckedChange = { on -> session.setConfirmMode(if (on) ConfirmMode.FaceDown else ConfirmMode.Host) },
                 )
             }
@@ -175,7 +177,8 @@ fun BoardScreen(container: AppContainer) {
                 KeyValue("Radios", it.radios)
                 status?.let { s -> KeyValue("Commands", "${s.commandsReceived} received, ${s.commandsRejected} rejected") }
             }
-            OutlinedButton(onClick = { session.requestReset() }, enabled = !commands.busy && pairing == PairingUi.Idle) { Text("Clear all pairings on the board…") }
+            OutlinedButton(onClick = { session.requestReset() }, enabled = !commands.busy && pairing == PairingUi.Idle && !viaBluetooth) { Text("Clear all pairings on the board…") }
+            if (viaBluetooth) Text("Strict mode and clearing pairings only work over USB.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 
